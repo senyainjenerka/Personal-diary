@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { getErrorMessage, uploadPhotos } from '../api.js'
 import useDebounce from '../hooks/useDebounce.js'
 import { readJSON, removeItem, writeJSON } from '../utils/storage.js'
 
@@ -76,6 +77,9 @@ function getInitialForm(entry) {
 function EntryForm({ entry, onSave, onCancel }) {
   const [form, setForm] = useState(() => getInitialForm(entry))
   const [error, setError] = useState('')
+  const [selectedFiles, setSelectedFiles] = useState([])
+  const [uploadProgress, setUploadProgress] = useState(null)
+  const [isSaving, setIsSaving] = useState(false)
   const debouncedDraft = useDebounce(form, 500)
   const isDraftPending = JSON.stringify(form) !== JSON.stringify(debouncedDraft)
 
@@ -103,7 +107,7 @@ function EntryForm({ entry, onSave, onCancel }) {
     if (error) setError('')
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault()
     const title = form.title.trim()
     const content = form.content.trim()
@@ -112,20 +116,32 @@ function EntryForm({ entry, onSave, onCancel }) {
       return
     }
 
-    onSave({
-      ...(entry ? { id: entry.id } : {}),
-      title,
-      content,
-      date: form.date,
-      mood: form.mood,
-      location: form.location.trim(),
-      isPrivate: form.isPrivate,
-      tags: normalizeTags(form.tags),
-      photos: splitValues(form.photos),
-    })
-    removeItem('diary:draft')
-    setForm(createEmptyForm())
+    setIsSaving(true)
     setError('')
+    try {
+      const uploadedPhotos = selectedFiles.length
+        ? await uploadPhotos(selectedFiles, setUploadProgress)
+        : []
+      await onSave({
+        ...(entry ? { id: entry.id } : {}),
+        title,
+        content,
+        date: form.date,
+        mood: form.mood,
+        location: form.location.trim(),
+        isPrivate: form.isPrivate,
+        tags: normalizeTags(form.tags),
+        photos: [...splitValues(form.photos), ...uploadedPhotos],
+      })
+      removeItem('diary:draft')
+      setForm(createEmptyForm())
+      setSelectedFiles([])
+    } catch (saveError) {
+      setError(getErrorMessage(saveError))
+    } finally {
+      setIsSaving(false)
+      setUploadProgress(null)
+    }
   }
 
   function handleKeyDown(event) {
@@ -209,15 +225,41 @@ function EntryForm({ entry, onSave, onCancel }) {
         />
       </div>
       <div className="field field-wide">
-        <label htmlFor="entry-photos">Фото URL через запятую</label>
+        <label htmlFor="entry-photos">Ссылки на фото через запятую</label>
         <input
           id="entry-photos"
           name="photos"
           value={form.photos}
           onChange={updateField}
-          placeholder="https://example.com/photo.jpg"
+          placeholder="https://example.com/photo.jpg или /uploads/..."
           autoComplete="off"
         />
+      </div>
+      <div className="field field-wide">
+        <label htmlFor="entry-photo-files">Загрузить фото (до 10 файлов, 5 МБ каждый)</label>
+        <input
+          id="entry-photo-files"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          multiple
+          onChange={(event) => {
+            const files = Array.from(event.target.files ?? [])
+            if (files.length > 10 || files.some((file) => file.size > 5 * 1024 * 1024)) {
+              setError('Можно выбрать не более 10 изображений размером до 5 МБ каждое.')
+              event.target.value = ''
+              return
+            }
+            setSelectedFiles(files)
+            setError('')
+          }}
+        />
+        {selectedFiles.length > 0 && (
+          <span className="field-hint">
+            Выбрано файлов: {selectedFiles.length}
+            <button className="text-button" type="button" onClick={() => setSelectedFiles([])}>Очистить</button>
+          </span>
+        )}
+        {uploadProgress !== null && <span className="field-hint" role="status">Загрузка: {uploadProgress}%</span>}
       </div>
       <div className="checkbox-field field-wide">
         <input
@@ -237,8 +279,8 @@ function EntryForm({ entry, onSave, onCancel }) {
         </p>
       )}
       <div className="form-actions">
-        <button className="button button-primary" type="submit">
-          {entry ? 'Сохранить' : 'Записать'}
+        <button className="button button-primary" type="submit" disabled={isSaving}>
+        {isSaving ? 'Сохраняю…' : entry ? 'Сохранить' : 'Записать'}
         </button>
         {entry && (
           <button className="button button-secondary" type="button" onClick={onCancel}>

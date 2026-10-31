@@ -9,12 +9,17 @@ const moodLabels = {
 }
 
 function Stats({ stats }) {
+  const moodCounts = stats.byMood ?? {}
+  const mostFrequentMood = Object.entries(moodCounts).sort(
+    ([firstMood, firstCount], [secondMood, secondCount]) =>
+      secondCount - firstCount || firstMood.localeCompare(secondMood, 'ru-RU'),
+  )[0]?.[0]
   const items = [
     ['Записей', stats.total],
-    ['Из них личных', stats.privateCount],
-    ['Публичных', stats.publicCount],
-    ['Слов написано', stats.wordCount],
-    ['Чаще всего', moodLabels[stats.mostFrequentMood] ?? '—'],
+    ['Из них личных', stats.private ?? stats.privateCount],
+    ['Публичных', stats.public ?? stats.publicCount],
+    ['Слов написано', stats.words ?? stats.wordCount],
+    ['Чаще всего', moodLabels[mostFrequentMood] ?? '—'],
   ]
 
   return (

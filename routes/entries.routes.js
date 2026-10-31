@@ -6,6 +6,8 @@ const router = express.Router();
 
 router.use(authMiddleware);
 
+router.get('/stats', entriesController.getStats);
+router.get('/random', entriesController.getRandomEntry);
 router.get('/', entriesController.getAllEntries);
 router.get('/:id', entriesController.getEntryById);
 router.post('/', entriesController.createEntry);

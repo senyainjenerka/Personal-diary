@@ -1,0 +1,133 @@
+import axios from 'axios'
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000',
+  timeout: 10000,
+})
+
+api.interceptors.request.use((config) => {
+  const token = window.localStorage.getItem('token')
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+
+let unauthorizedHandler = () => {}
+
+export function setUnauthorizedHandler(handler) {
+  unauthorizedHandler = handler
+}
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const url = error.config?.url ?? ''
+    if (
+      error.response?.status === 401 &&
+      !url.includes('/auth/login') &&
+      !url.includes('/auth/register')
+    ) {
+      window.localStorage.removeItem('token')
+      unauthorizedHandler()
+    }
+    return Promise.reject(error)
+  },
+)
+
+export function toClient(data) {
+  if (!data) return null
+  return {
+    ...data,
+    tags: data.tags ? data.tags.map((tag) => tag.name) : [],
+    photos: data.photos ? data.photos.map((photo) => photo.url) : [],
+  }
+}
+
+function toServer(data) {
+  const payload = { ...data }
+  if (payload.tags) payload.tags = payload.tags.filter((tag) => tag.trim() !== '')
+  if (payload.photos) payload.photos = payload.photos.filter((photo) => photo.trim() !== '')
+  Object.keys(payload).forEach((key) => {
+    if (payload[key] === null) delete payload[key]
+  })
+  return payload
+}
+
+export function getErrorMessage(error) {
+  if (!error.response) {
+    if (error.code === 'ERR_NETWORK') return 'Сервер не отвечает. Проверьте, что он запущен.'
+    if (error.code === 'ECONNABORTED') return 'Истекло время ожидания ответа сервера.'
+    return 'Неизвестная сетевая ошибка.'
+  }
+
+  const { status, data } = error.response
+  const message = data?.error ?? ''
+  if (status === 400) {
+    if (message.includes('Invalid email or password')) return 'Неверный email или пароль.'
+    if (message.includes('Email is already registered')) return 'Этот email уже зарегистрирован.'
+    if (message.includes('Field "title"')) return 'Поле «Название» обязательно для заполнения.'
+    return message || 'Проверьте введённые данные.'
+  }
+  if (status === 401) return 'Неверный email или пароль. Войдите снова.'
+  if (status === 404) return 'Запись не найдена.'
+  if (status === 423) {
+    const match = message.match(/Try again after (.+)/)
+    if (match) {
+      const time = new Date(match[1])
+      return `Вход временно заблокирован до ${time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`
+    }
+    return 'Вход временно заблокирован.'
+  }
+  if (status >= 500) return 'Ошибка сервера. Попробуйте позже.'
+  return message || 'Произошла неизвестная ошибка.'
+}
+
+export async function withRetry(operation, { retries = 3, baseDelay = 500 } = {}) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation()
+    } catch (error) {
+      if (error.code === 'ERR_CANCELED') throw error
+      const retryable = !error.response || error.response.status >= 500
+      if (!retryable || attempt >= retries - 1) throw error
+      await new Promise((resolve) => window.setTimeout(resolve, baseDelay * (2 ** attempt)))
+    }
+  }
+}
+
+export const register = (email, password) => api.post('/auth/register', { email, password })
+export const login = (email, password) => api.post('/auth/login', { email, password })
+export const fetchProfile = () => api.get('/profile')
+
+export function fetchEntries(params, signal) {
+  return withRetry(() => api.get('/entries', { params, signal })).then((response) => ({
+    data: response.data.map(toClient),
+    total: Number.parseInt(response.headers['x-total-count'], 10) || response.data.length,
+  }))
+}
+
+export const fetchStats = () => api.get('/entries/stats').then((response) => response.data)
+export const createEntry = (data) => api.post('/entries', toServer(data)).then((response) => toClient(response.data))
+export const updateEntry = (id, data) => api.put(`/entries/${id}`, toServer(data)).then((response) => toClient(response.data))
+export const deleteEntry = (id) => api.delete(`/entries/${id}`)
+export const getRandomEntry = (excludeId, signal) => api.get('/entries/random', {
+  params: excludeId ? { exclude: excludeId } : {},
+  signal,
+}).then((response) => toClient(response.data))
+
+export function uploadPhotos(files, onProgress, signal) {
+  const formData = new FormData()
+  files.forEach((file) => formData.append('photos', file))
+  return api.post('/uploads', formData, {
+    onUploadProgress: (event) => {
+      if (onProgress && event.total) {
+        onProgress(Math.round((event.loaded * 100) / event.total))
+      }
+    },
+    signal,
+  }).then((response) => response.data.urls)
+}
+
+export function fileUrl(filePath) {
+  if (filePath.startsWith('http')) return filePath
+  return `${api.defaults.baseURL.replace(/\/$/, '')}${filePath}`
+}

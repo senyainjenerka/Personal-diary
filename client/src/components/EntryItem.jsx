@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { fileUrl } from '../api.js'
 
 const moodLabels = {
   happy: 'радостно',
@@ -85,7 +86,7 @@ function EntryItem({ entry, search, onEdit, onDelete }) {
               <img
                 className={`entry-photo entry-photo-${index % 2}`}
                 key={`${photo}-${index}`}
-                src={photo}
+                src={fileUrl(photo)}
                 alt={`Фото ${index + 1} к записи «${entry.title}»`}
                 onError={(event) => {
                   event.currentTarget.hidden = true

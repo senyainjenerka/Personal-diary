@@ -6,6 +6,10 @@ function FilterFields({
   onPrivacyFilterChange,
   sortBy,
   onSortChange,
+  mood,
+  onMoodChange,
+  tag,
+  onTagChange,
 }) {
   return (
     <div className="filters-grid">
@@ -42,6 +46,28 @@ function FilterFields({
           <option value="date-asc">Сначала старые</option>
           <option value="title">По названию А-Я</option>
         </select>
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-mood`}>Настроение</label>
+        <select id={`${idPrefix}-mood`} value={mood} onChange={(event) => onMoodChange(event.target.value)}>
+          <option value="">Любое</option>
+          <option value="happy">Радостное</option>
+          <option value="calm">Спокойное</option>
+          <option value="neutral">Нейтральное</option>
+          <option value="focused">Сосредоточенное</option>
+          <option value="excited">Воодушевлённое</option>
+          <option value="tired">Усталое</option>
+          <option value="sad">Грустное</option>
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor={`${idPrefix}-tag`}>Тег</label>
+        <input
+          id={`${idPrefix}-tag`}
+          value={tag}
+          onChange={(event) => onTagChange(event.target.value)}
+          placeholder="Например, отдых"
+        />
       </div>
     </div>
   )
