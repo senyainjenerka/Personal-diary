@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { getErrorMessage, uploadPhotos } from '../api.js'
 import useDebounce from '../hooks/useDebounce.js'
 import { readJSON, removeItem, writeJSON } from '../utils/storage.js'
@@ -79,6 +79,7 @@ function EntryForm({ entry, onSave, onCancel }) {
   const [error, setError] = useState('')
   const [selectedFiles, setSelectedFiles] = useState([])
   const [existingPhotos, setExistingPhotos] = useState(() => entry?.photos ?? [])
+  const fileInputRef = useRef(null)
   const [uploadProgress, setUploadProgress] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
   const debouncedDraft = useDebounce(form, 500)
@@ -140,6 +141,7 @@ function EntryForm({ entry, onSave, onCancel }) {
       removeItem('diary:draft')
       setForm(createEmptyForm())
       setSelectedFiles([])
+      if (fileInputRef.current) fileInputRef.current.value = ''
       setExistingPhotos([])
     } catch (saveError) {
       setError(getErrorMessage(saveError))
@@ -232,6 +234,7 @@ function EntryForm({ entry, onSave, onCancel }) {
       <div className="field field-wide">
         <label htmlFor="entry-photo-files">Загрузить фото (до 10 файлов, 5 МБ каждый)</label>
         <input
+          ref={fileInputRef}
           id="entry-photo-files"
           type="file"
           accept="image/jpeg,image/png,image/webp,image/gif"
@@ -270,7 +273,16 @@ function EntryForm({ entry, onSave, onCancel }) {
         {selectedFiles.length > 0 && (
           <span className="field-hint">
             Выбрано файлов: {selectedFiles.length}
-            <button className="text-button" type="button" onClick={() => setSelectedFiles([])}>Очистить</button>
+            <button
+              className="text-button"
+              type="button"
+              onClick={() => {
+                setSelectedFiles([])
+                if (fileInputRef.current) fileInputRef.current.value = ''
+              }}
+            >
+              Очистить
+            </button>
           </span>
         )}
         {uploadProgress !== null && <span className="field-hint" role="status">Загрузка: {uploadProgress}%</span>}

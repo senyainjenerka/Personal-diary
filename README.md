@@ -11,10 +11,10 @@ PORT=3000
 DATABASE_URL=postgresql://postgres:password@localhost:5432/diary
 JWT_SECRET=длинная_случайная_строка
 DEMO_USER_PASSWORD=пароль_локального_демо-пользователя
-CLIENT_ORIGIN=http://localhost:5173
+CLIENT_ORIGIN=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-`.env` не коммитится. `DATABASE_URL` должен указывать на локальную базу PostgreSQL; создайте базу `diary` перед запуском миграций. `JWT_SECRET` используйте длинный и случайный. Пароль демо-пользователя задаётся только в `.env`, сид сохраняет в базе исключительно bcrypt-хеш. `CLIENT_ORIGIN` задаёт разрешённый origin для CORS; по умолчанию используется `http://localhost:5173`.
+`.env` не коммитится. `DATABASE_URL` должен указывать на локальную базу PostgreSQL; создайте базу `diary` перед запуском миграций. `JWT_SECRET` используйте длинный и случайный. Пароль демо-пользователя задаётся только в `.env`, сид сохраняет в базе исключительно bcrypt-хеш. `CLIENT_ORIGIN` задаёт разрешённые origins для CORS через запятую; по умолчанию разрешены `http://localhost:5173` и `http://127.0.0.1:5173`.
 
 ## Первый запуск
 

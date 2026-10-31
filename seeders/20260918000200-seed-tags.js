@@ -1,3 +1,5 @@
+const { syncIdSequence } = require('./helpers');
+
 module.exports = {
   async up(queryInterface) {
     const now = new Date();
@@ -8,6 +10,7 @@ module.exports = {
       { id: 4, name: 'учёба', createdAt: now, updatedAt: now },
       { id: 5, name: 'отдых', createdAt: now, updatedAt: now }
     ]);
+    await syncIdSequence(queryInterface, 'Tags');
   },
   async down(queryInterface) {
     await queryInterface.bulkDelete('Tags', null, {});

@@ -16,11 +16,20 @@ const jwt = require('jsonwebtoken');
 const app = express();
 const port = process.env.PORT || 3000;
 const uploadDirectory = path.join(__dirname, 'uploads');
+const localClientOrigins = ['http://localhost:5173', 'http://127.0.0.1:5173'];
+const configuredClientOrigins = (process.env.CLIENT_ORIGIN || '')
+  .split(',')
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+const clientOrigins = [...new Set([
+  ...configuredClientOrigins,
+  ...(!process.env.NODE_ENV || process.env.NODE_ENV === 'development' ? localClientOrigins : []),
+])];
 
 fs.mkdirSync(uploadDirectory, { recursive: true });
 
 app.use(cors({
-  origin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  origin: clientOrigins,
   credentials: true,
   exposedHeaders: ['X-Total-Count'],
 }));
