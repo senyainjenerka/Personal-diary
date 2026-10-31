@@ -30,7 +30,6 @@ function createEmptyForm() {
     location: '',
     isPrivate: true,
     tags: '',
-    photos: '',
   }
 }
 
@@ -63,7 +62,6 @@ function getInitialForm(entry) {
       location: entry.location ?? '',
       isPrivate: entry.isPrivate,
       tags: entry.tags.join(', '),
-      photos: entry.photos.join(', '),
     }
   }
 
@@ -71,13 +69,16 @@ function getInitialForm(entry) {
   if (!savedDraft || typeof savedDraft !== 'object' || Array.isArray(savedDraft)) {
     return createEmptyForm()
   }
-  return { ...createEmptyForm(), ...savedDraft }
+  const draft = { ...savedDraft }
+  delete draft.photos
+  return { ...createEmptyForm(), ...draft }
 }
 
 function EntryForm({ entry, onSave, onCancel }) {
   const [form, setForm] = useState(() => getInitialForm(entry))
   const [error, setError] = useState('')
   const [selectedFiles, setSelectedFiles] = useState([])
+  const [existingPhotos, setExistingPhotos] = useState(() => entry?.photos ?? [])
   const [uploadProgress, setUploadProgress] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
   const debouncedDraft = useDebounce(form, 500)
@@ -122,7 +123,7 @@ function EntryForm({ entry, onSave, onCancel }) {
       const uploadedPhotos = selectedFiles.length
         ? await uploadPhotos(selectedFiles, setUploadProgress)
         : []
-      await onSave({
+      const payload = {
         ...(entry ? { id: entry.id } : {}),
         title,
         content,
@@ -131,11 +132,15 @@ function EntryForm({ entry, onSave, onCancel }) {
         location: form.location.trim(),
         isPrivate: form.isPrivate,
         tags: normalizeTags(form.tags),
-        photos: [...splitValues(form.photos), ...uploadedPhotos],
-      })
+      }
+      if (!entry || selectedFiles.length > 0 || existingPhotos.length !== entry.photos.length) {
+        payload.photos = [...existingPhotos, ...uploadedPhotos]
+      }
+      await onSave(payload)
       removeItem('diary:draft')
       setForm(createEmptyForm())
       setSelectedFiles([])
+      setExistingPhotos([])
     } catch (saveError) {
       setError(getErrorMessage(saveError))
     } finally {
@@ -225,17 +230,6 @@ function EntryForm({ entry, onSave, onCancel }) {
         />
       </div>
       <div className="field field-wide">
-        <label htmlFor="entry-photos">Ссылки на фото через запятую</label>
-        <input
-          id="entry-photos"
-          name="photos"
-          value={form.photos}
-          onChange={updateField}
-          placeholder="https://example.com/photo.jpg или /uploads/..."
-          autoComplete="off"
-        />
-      </div>
-      <div className="field field-wide">
         <label htmlFor="entry-photo-files">Загрузить фото (до 10 файлов, 5 МБ каждый)</label>
         <input
           id="entry-photo-files"
@@ -244,7 +238,10 @@ function EntryForm({ entry, onSave, onCancel }) {
           multiple
           onChange={(event) => {
             const files = Array.from(event.target.files ?? [])
-            if (files.length > 10 || files.some((file) => file.size > 5 * 1024 * 1024)) {
+            if (
+              files.length + existingPhotos.length > 10 ||
+              files.some((file) => file.size > 5 * 1024 * 1024)
+            ) {
               setError('Можно выбрать не более 10 изображений размером до 5 МБ каждое.')
               event.target.value = ''
               return
@@ -253,6 +250,23 @@ function EntryForm({ entry, onSave, onCancel }) {
             setError('')
           }}
         />
+        {existingPhotos.length > 0 && (
+          <div className="selected-photo-list" aria-label="Добавленные фотографии">
+            {existingPhotos.map((photo) => (
+              <span className="selected-photo" key={photo}>
+                {photo.split('/').pop()}
+                <button
+                  className="text-button"
+                  type="button"
+                  onClick={() => setExistingPhotos((photos) => photos.filter((item) => item !== photo))}
+                  aria-label={`Убрать фото ${photo.split('/').pop()}`}
+                >
+                  Убрать
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
         {selectedFiles.length > 0 && (
           <span className="field-hint">
             Выбрано файлов: {selectedFiles.length}
@@ -298,8 +312,7 @@ function formHasContent(form) {
     form.content.trim() ||
     form.mood ||
     form.location.trim() ||
-    form.tags.trim() ||
-    form.photos.trim(),
+    form.tags.trim(),
   )
 }
 

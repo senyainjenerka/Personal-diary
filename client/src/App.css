@@ -165,7 +165,7 @@ h3 {
 /* ——— раскладка ——— */
 .diary-layout {
   display: grid;
-  grid-template-columns: 290px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
   align-items: start;
   gap: 30px;
 }
@@ -174,7 +174,15 @@ h3 {
   position: sticky;
   top: 20px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
+  min-width: 0;
+}
+
+.diary-sidebar > *,
+.form-section,
+.entry-form,
+.entry-form > * {
   min-width: 0;
 }
 
@@ -259,6 +267,7 @@ h3 {
   border-radius: 11px;
   padding: 7px 12px;
   background: #fdfaf7;
+  min-width: 0;
   transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
 }
 
@@ -809,6 +818,16 @@ h3 {
   }
 }
 
+@media (min-width: 861px) and (max-width: 1100px) {
+  .diary-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .diary-sidebar {
+    position: static;
+  }
+}
+
 @media (max-width: 720px) {
   .app-shell {
     width: min(100% - 32px, 640px);
@@ -930,6 +949,27 @@ h3 {
 
 .field-hint .text-button {
   font-size: 12px;
+}
+
+.selected-photo-list {
+  display: grid;
+  gap: 6px;
+}
+
+.selected-photo {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 12px;
+}
+
+.selected-photo > :first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .filter-chips {
