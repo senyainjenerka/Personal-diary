@@ -1,6 +1,6 @@
 # Diary REST API
 
-REST API личного дневника на Node.js, Express и Sequelize. Данные хранятся в локальном PostgreSQL.
+REST API личного дневника на Node.js и Express с основным PostgreSQL API на Sequelize и параллельным MongoDB API на Mongoose.
 
 ## Переменные окружения
 
@@ -8,13 +8,14 @@ REST API личного дневника на Node.js, Express и Sequelize. Д�
 
 ```env
 PORT=3000
+MONGO_URI=
 DATABASE_URL=postgresql://postgres:password@localhost:5432/diary
 JWT_SECRET=длинная_случайная_строка
 DEMO_USER_PASSWORD=пароль_локального_демо-пользователя
 CLIENT_ORIGIN=http://localhost:5173,http://127.0.0.1:5173
 ```
 
-`.env` не коммитится. `DATABASE_URL` должен указывать на локальную базу PostgreSQL; создайте базу `diary` перед запуском миграций. `JWT_SECRET` используйте длинный и случайный. Пароль демо-пользователя задаётся только в `.env`, сид сохраняет в базе исключительно bcrypt-хеш. `CLIENT_ORIGIN` задаёт разрешённые origins для CORS через запятую; по умолчанию разрешены `http://localhost:5173` и `http://127.0.0.1:5173`.
+`.env` не коммитится. `DATABASE_URL` должен указывать на локальную базу PostgreSQL; создайте базу `diary` перед запуском миграций. Для MongoDB возьмите URI в MongoDB Atlas (Connect → Drivers) или укажите URI локального сервера; в Atlas также создайте Database User и разрешите IP приложения в Network Access. Если пароль содержит специальные URL-символы, закодируйте их. Без `MONGO_URI` существующий PostgreSQL API продолжает работать, а MongoDB-маршруты отвечают `503`. `JWT_SECRET` используйте длинный и случайный. Пароль демо-пользователя задаётся только в `.env`, сид сохраняет в базе исключительно bcrypt-хеш. `CLIENT_ORIGIN` задаёт разрешённые origins для CORS через запятую; по умолчанию разрешены `http://localhost:5173` и `http://127.0.0.1:5173`.
 
 ## Первый запуск
 
@@ -31,6 +32,7 @@ npm run dev
 
 Проверить клиент из корня проекта можно командами `npm run lint` и `npm run build`. Для них предварительно установите клиентские зависимости: `npm install --prefix client`.
 После получения обновлений схемы базы данных примените новые миграции командой `npm run db:migrate`.
+Запустить автоматические проверки API и Mongoose-модели можно командой `npm test`.
 
 Демо-записи принадлежат аккаунту `demo@diary.local`; пароль задаётся в `.env` через `DEMO_USER_PASSWORD`.
 
@@ -67,6 +69,45 @@ curl -X DELETE http://localhost:3000/entries/1 -H "Authorization: Bearer <token>
 
 Фотографии загружаются авторизованным запросом `POST /uploads` с `multipart/form-data`, поле `photos` (до 10 файлов, JPEG/PNG/WebP/GIF, до 5 МБ каждый). Ответ содержит массив URL. Файлы раздаются по `/uploads/<имя>`; неиспользуемые загруженные файлы удаляются при удалении записи или замене её фото.
 
+## Лабораторная №6: MongoDB
+
+PostgreSQL API остаётся основным и не меняется. Параллельная реализация на Mongoose использует отдельную коллекцию `mongo_entries` и префикс `/mongo/entries`. При запуске, если задан `MONGO_URI`, сервер подключается к MongoDB; статус отображается в ответе `GET /`. Скопируйте `.env.example` в `.env`, добавьте URI Atlas или локальной MongoDB в `MONGO_URI` и перезапустите сервер. Для Atlas создайте Database User и разрешите IP-адрес приложения в Network Access; специальные символы в пароле URI должны быть URL-кодированы.
+
+MongoDB API использует тот же JWT, что и PostgreSQL API; `userId` берётся из токена, поэтому пользователь видит только свои документы. Документ записи содержит вложенные массивы `tags`, `photos` и `comments` — им не нужны отдельные таблицы или коллекции. Удаление записи сразу удаляет вложенные элементы вместе с документом.
+
+| Реляционная модель PostgreSQL | Документная модель MongoDB |
+| --- | --- |
+| Запись, фото и теги хранятся в таблицах `Entries`, `Photos`, `Tags`, связи — в `EntryTag`. | Запись хранится одним BSON-документом; её `tags`, `photos` и `comments` — вложенные массивы. |
+| Для объединения данных применяются внешние ключи и `JOIN`. | Вложенные данные читаются вместе с документом без `JOIN`; для связанных записей можно использовать ссылки. |
+| Структура и связи задаются схемой SQL и ограничениями БД. | Документы гибкие, а Mongoose-схема валидирует структуру приложения. |
+
+| Метод | Маршрут | Описание |
+| --- | --- | --- |
+| `GET` | `/mongo/entries` | Список с `search`, `tag`, `mood`, `isPrivate`, `date`, `sort`, `limit`, `offset`; общий размер — `X-Total-Count` |
+| `GET` | `/mongo/entries/:id` | Получить документ по MongoDB ObjectId |
+| `POST` | `/mongo/entries` | Создать запись с вложенными тегами и фото |
+| `PUT` | `/mongo/entries/:id` | Полное обновление (нужны `title` и `content`) |
+| `PATCH` | `/mongo/entries/:id` | Частичное обновление |
+| `DELETE` | `/mongo/entries/:id` | Удалить документ и вернуть удалённую запись |
+| `POST` | `/mongo/entries/:id/comments` | Добавить вложенный комментарий |
+| `PATCH` | `/mongo/entries/:id/comments/:commentId` | Изменить вложенный комментарий |
+
+Все MongoDB-маршруты требуют заголовок `Authorization: Bearer <JWT>`. Пример тела `POST`:
+
+```json
+{
+  "title": "Вечерняя прогулка",
+  "content": "Нашла новый тихий маршрут.",
+  "date": "2026-10-31",
+  "mood": "calm",
+  "isPrivate": true,
+  "tags": ["прогулка", "личное"],
+  "photos": [{ "url": "/uploads/walk.jpg", "caption": "Осенний парк" }]
+}
+```
+
+Для проверки получите токен через `POST /auth/login`, затем вызовите `POST /mongo/entries` и остальные маршруты с тем же `Authorization`. В MongoDB Compass выберите базу из `MONGO_URI` и коллекцию `mongo_entries`, чтобы увидеть вложенные массивы. MongoDB-коллекция независима от SQL-таблицы `Entries`: миграции Sequelize её не создают. Без `MONGO_URI` PostgreSQL API продолжает работать, а MongoDB-маршруты отвечают `503`.
+
 ## Что где лежит
 
 | Артефакт | Путь |
@@ -81,5 +122,9 @@ curl -X DELETE http://localhost:3000/entries/1 -H "Authorization: Bearer <token>
 | Список тегов | `controllers/tags.controller.js` |
 | Маршруты записей | `routes/entries.routes.js` |
 | Маршрут `GET /tags` | `routes/tags.routes.js` |
+| Подключение MongoDB | `config/mongo.js` |
+| Mongoose-модель со вложенными массивами | `models/mongo-entry.model.js` |
+| CRUD и обновление вложенных комментариев | `controllers/mongo-entries.controller.js` |
+| Маршруты параллельного MongoDB API | `routes/mongo-entries.routes.js` |
 | Миграции таблиц и поля `location` | `migrations/` |
 | Начальные данные | `seeders/` |

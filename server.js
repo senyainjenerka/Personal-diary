@@ -9,9 +9,12 @@ const tagsRouter = require('./routes/tags.routes');
 const authRouter = require('./routes/auth.routes');
 const profileRouter = require('./routes/profile.routes');
 const uploadsRouter = require('./routes/uploads.routes');
+const mongoEntriesRouter = require('./routes/mongo-entries.routes');
 const { sequelize } = require('./models');
 const { ValidationError } = require('sequelize');
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
+const { connectMongo, isMongoConnected } = require('./config/mongo');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -37,10 +40,14 @@ app.use(express.json());
 app.use('/uploads', express.static(uploadDirectory));
 
 app.get('/', (req, res) => {
-  res.json({ message: 'Diary API is running' });
+  res.json({
+    message: 'Diary API is running',
+    mongodb: isMongoConnected() ? 'connected' : 'not connected',
+  });
 });
 
 app.use('/entries', entriesRouter);
+app.use('/mongo/entries', mongoEntriesRouter);
 app.use('/tags', tagsRouter);
 app.use('/auth', authRouter);
 app.use('/profile', profileRouter);
@@ -57,6 +64,19 @@ app.use((err, req, res, next) => {
 
   if (err instanceof ValidationError) {
     return res.status(400).json({ error: err.errors[0]?.message || err.message });
+  }
+
+  if (err instanceof mongoose.Error.ValidationError) {
+    const firstError = Object.values(err.errors)[0];
+    return res.status(400).json({ error: firstError?.message || err.message });
+  }
+
+  if (err instanceof mongoose.Error.CastError || err.name === 'StrictModeError') {
+    return res.status(400).json({ error: err.message });
+  }
+
+  if (err.code === 11000) {
+    return res.status(409).json({ error: 'A document with these unique values already exists' });
   }
 
   if (err.name === 'TokenExpiredError') {
@@ -83,11 +103,17 @@ async function startServer() {
   try {
     await sequelize.authenticate();
     console.log('Database connection established successfully.');
+    if (process.env.MONGO_URI) {
+      await connectMongo();
+    } else {
+      console.warn('MONGO_URI is not configured; MongoDB routes will return 503.');
+    }
     app.listen(port, () => {
       console.log(`Diary API server is running on port ${port}`);
     });
   } catch (error) {
-    console.error('Unable to connect to the database:', error.message);
+    console.error('Unable to start the server:', error.message);
+    await sequelize.close();
     process.exitCode = 1;
   }
 }
