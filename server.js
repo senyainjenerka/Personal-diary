@@ -1,5 +1,8 @@
 require('dotenv').config();
 
+const dns = require('dns');
+dns.setServers(['1.1.1.1']);
+
 const express = require('express');
 const cors = require('cors');
 const fs = require('node:fs');
