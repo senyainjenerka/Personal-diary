@@ -50,7 +50,10 @@ function EntryItem({ entry, search, onEdit, onDelete }) {
   const formattedDate = formatDate(entry.date)
 
   return (
-    <article className={`entry-sheet${entry.isPrivate ? ' entry-private' : ''}`}>
+    <article
+      className={`entry-sheet${entry.isPrivate ? ' entry-private' : ''}${entry._pending ? ' entry-pending' : ''}`}
+      aria-busy={entry._pending || undefined}
+    >
       <div className="entry-date-column">
         <time className="entry-date" dateTime={entry.date}>
           <span>{formattedDate.weekday}</span>
@@ -68,7 +71,10 @@ function EntryItem({ entry, search, onEdit, onDelete }) {
       <div className="entry-body">
         <div className="entry-heading">
           <h3>{highlightText(entry.title, search)}</h3>
-          {entry.isPrivate && <span className="private-stamp">ЛИЧНОЕ</span>}
+          <div className="entry-heading-badges">
+            {entry._pending && <span className="pending-stamp" role="status">Сохраняется…</span>}
+            {entry.isPrivate && <span className="private-stamp">ЛИЧНОЕ</span>}
+          </div>
         </div>
         <div className="entry-stamps">
           {entry.mood && <span className="mood-stamp">{moodLabels[entry.mood] ?? entry.mood}</span>}
@@ -96,10 +102,10 @@ function EntryItem({ entry, search, onEdit, onDelete }) {
           </div>
         )}
         <div className="entry-actions">
-          <button className="text-button" type="button" onClick={() => onEdit(entry.id)}>
+          <button className="text-button" type="button" onClick={() => onEdit(entry.id)} disabled={entry._pending}>
             Править
           </button>
-          <button className="text-button delete-button" type="button" onClick={() => onDelete(entry.id)}>
+          <button className="text-button delete-button" type="button" onClick={() => onDelete(entry.id)} disabled={entry._pending}>
             Удалить
           </button>
         </div>

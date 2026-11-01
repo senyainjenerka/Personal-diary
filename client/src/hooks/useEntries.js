@@ -10,6 +10,28 @@ import {
 
 const PAGE_SIZE = 5
 
+function matchesFilters(entry, filters) {
+  if (filters.search) {
+    const search = filters.search.toLocaleLowerCase('ru-RU')
+    const text = [entry.title, entry.content, entry.location].join(' ').toLocaleLowerCase('ru-RU')
+    if (!text.includes(search)) return false
+  }
+  if (filters.tag && !entry.tags.includes(filters.tag)) return false
+  if (filters.mood && entry.mood !== filters.mood) return false
+  if (filters.isPrivate !== undefined && entry.isPrivate !== (filters.isPrivate === 'true')) return false
+  if (filters.date && entry.date !== filters.date) return false
+  return true
+}
+
+function sortEntries(entries, sort) {
+  return [...entries].sort((first, second) => {
+    if (sort === 'title') return first.title.localeCompare(second.title, 'ru-RU')
+    const dateOrder = first.date.localeCompare(second.date)
+    if (dateOrder !== 0) return sort === 'date-asc' ? dateOrder : -dateOrder
+    return sort === 'date-asc' ? first.id - second.id : second.id - first.id
+  })
+}
+
 export default function useEntries(filters) {
   const [entries, setEntries] = useState([])
   const [total, setTotal] = useState(0)
@@ -84,19 +106,109 @@ export default function useEntries(filters) {
   const reload = useCallback(() => loadEntries(), [loadEntries])
 
   const addEntry = useCallback(async (entry) => {
-    await requestCreateEntry(entry)
+    const temporaryId = `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    const optimisticEntry = { ...entry, id: temporaryId, _pending: true }
+    const isVisible = matchesFilters(optimisticEntry, filters)
+    if (isVisible) {
+      setEntries((previous) => sortEntries([...previous, optimisticEntry], filters.sort))
+      setTotal((previous) => previous + 1)
+    }
+
+    try {
+      const savedEntry = await requestCreateEntry(entry)
+      const savedIsVisible = matchesFilters(savedEntry, filters)
+      setEntries((previous) => {
+        const withoutTemporary = previous.filter((item) => item.id !== temporaryId)
+        return savedIsVisible
+          ? sortEntries([...withoutTemporary, savedEntry], filters.sort)
+          : withoutTemporary
+      })
+      if (savedIsVisible !== isVisible) {
+        setTotal((previous) => Math.max(0, previous + (savedIsVisible ? 1 : -1)))
+      }
+    } catch (error) {
+      if (isVisible) {
+        setEntries((previous) => previous.filter((item) => item.id !== temporaryId))
+        setTotal((previous) => Math.max(0, previous - 1))
+      }
+      throw error
+    }
+
     await Promise.all([loadEntries(), refreshStats()])
-  }, [loadEntries, refreshStats])
+  }, [filters, loadEntries, refreshStats])
 
   const updateEntry = useCallback(async (id, entry) => {
-    await requestUpdateEntry(id, entry)
+    const previousEntry = entries.find((item) => item.id === id)
+    const previousIndex = entries.findIndex((item) => item.id === id)
+    const optimisticEntry = { ...previousEntry, ...entry, id, _pending: true }
+    const wasVisible = Boolean(previousEntry)
+    const isVisible = matchesFilters(optimisticEntry, filters)
+
+    if (wasVisible) {
+      setEntries((previous) => {
+        const withoutOld = previous.filter((item) => item.id !== id)
+        return isVisible
+          ? sortEntries([...withoutOld, optimisticEntry], filters.sort)
+          : withoutOld
+      })
+      if (!isVisible) setTotal((previous) => Math.max(0, previous - 1))
+    }
+
+    let savedEntry
+    try {
+      savedEntry = await requestUpdateEntry(id, entry)
+    } catch (error) {
+      if (wasVisible) {
+        setEntries((previous) => {
+          const restored = [...previous]
+          restored.splice(Math.min(previousIndex, restored.length), 0, previousEntry)
+          return restored
+        })
+        if (!isVisible) setTotal((previous) => previous + 1)
+      }
+      throw error
+    }
+
+    const savedIsVisible = matchesFilters(savedEntry, filters)
+    if (wasVisible) {
+      setEntries((previous) => {
+        const withoutOptimistic = previous.filter((item) => item.id !== id)
+        return savedIsVisible
+          ? sortEntries([...withoutOptimistic, savedEntry], filters.sort)
+          : withoutOptimistic
+      })
+      if (savedIsVisible !== isVisible) {
+        setTotal((previous) => Math.max(0, previous + (savedIsVisible ? 1 : -1)))
+      }
+    }
+
     await Promise.all([loadEntries(), refreshStats()])
-  }, [loadEntries, refreshStats])
+  }, [entries, filters, loadEntries, refreshStats])
 
   const removeEntry = useCallback(async (id) => {
-    await requestDeleteEntry(id)
+    const previousIndex = entries.findIndex((item) => item.id === id)
+    const previousEntry = entries[previousIndex]
+    if (previousEntry) {
+      setEntries((previous) => previous.filter((item) => item.id !== id))
+      setTotal((previous) => Math.max(0, previous - 1))
+    }
+
+    try {
+      await requestDeleteEntry(id)
+    } catch (error) {
+      if (previousEntry) {
+        setEntries((previous) => {
+          const restored = [...previous]
+          restored.splice(Math.min(previousIndex, restored.length), 0, previousEntry)
+          return restored
+        })
+        setTotal((previous) => previous + 1)
+      }
+      throw error
+    }
+
     await Promise.all([loadEntries(), refreshStats()])
-  }, [loadEntries, refreshStats])
+  }, [entries, loadEntries, refreshStats])
 
   const loadMore = useCallback(() => {
     if (!isLoadingMore && entries.length < total) loadEntries(entries.length, true)
