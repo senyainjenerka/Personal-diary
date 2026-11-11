@@ -816,6 +816,55 @@ h3 {
     gap: 26px;
   }
 
+  .realtime-panel {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+  }
+
+  .connection-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    color: var(--ink-soft);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+  }
+
+  .connection-indicator {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #9c9b95;
+  }
+
+  .connection-connected .connection-indicator {
+    background: #5b9669;
+  }
+
+  .connection-reconnecting .connection-indicator {
+    background: #d29a42;
+  }
+
+  .realtime-notifications {
+    display: grid;
+    justify-items: end;
+    gap: 6px;
+  }
+
+  .realtime-toast {
+    margin: 0;
+    border: 1px solid #e8d4d8;
+    border-radius: 10px;
+    padding: 6px 10px;
+    background: #fff8f8;
+    color: var(--rose-deep);
+    font-size: 12px;
+  }
+
   .diary-sidebar {
     position: static;
   }

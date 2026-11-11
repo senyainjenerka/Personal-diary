@@ -2,12 +2,14 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import useDebounce from '../hooks/useDebounce.js'
 import useEntries from '../hooks/useEntries.js'
 import { getErrorMessage } from '../api.js'
+import useDiarySocket from '../hooks/useDiarySocket.js'
 import EntryForm from './EntryForm.jsx'
 import EntryItem from './EntryItem.jsx'
 import Filters from './Filters.jsx'
 import RandomEntryOverlay from './RandomEntryOverlay.jsx'
 import Stats from './Stats.jsx'
 import WritingCalendar from './WritingCalendar.jsx'
+import ConnectionStatus from './ConnectionStatus.jsx'
 
 function EntryManager() {
   const [editingId, setEditingId] = useState(null)
@@ -40,11 +42,16 @@ function EntryManager() {
     error,
     statsError,
     reload,
+    refreshStats,
     loadMore,
     addEntry,
     updateEntry,
     deleteEntry,
   } = useEntries(filters)
+  const refreshDiary = useCallback(() => {
+    void Promise.all([reload(), refreshStats()])
+  }, [refreshStats, reload])
+  const socketState = useDiarySocket(refreshDiary)
   const editingEntry = entries.find((entry) => entry.id === editingId) ?? null
 
   useEffect(() => {
@@ -133,6 +140,7 @@ function EntryManager() {
       </aside>
 
       <section className="diary-main" aria-labelledby="entries-heading">
+        <ConnectionStatus {...socketState} />
         <div className="list-heading">
           <h2 id="entries-heading">Записи</h2>
           <div className="list-tools">

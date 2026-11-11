@@ -3,6 +3,7 @@ import './App.css'
 import AuthPanel from './components/AuthPanel.jsx'
 import EntryManager from './components/EntryManager.jsx'
 import { fetchProfile, getErrorMessage, setUnauthorizedHandler } from './api.js'
+import { disconnectDiarySocket } from './socket.js'
 
 function App() {
   const [user, setUser] = useState(null)
@@ -31,7 +32,35 @@ function App() {
     return () => setUnauthorizedHandler(() => {})
   }, [handleUnauthorized])
 
+  useEffect(() => {
+    const handleStorage = (event) => {
+      if (event.key !== 'token') return
+      disconnectDiarySocket()
+      setUser(null)
+      setAuthError('')
+      if (!event.newValue) {
+        setAuthLoading(false)
+        return
+      }
+
+      setAuthLoading(true)
+      fetchProfile()
+        .then((response) => {
+          if (window.localStorage.getItem('token') === event.newValue) setUser(response.data)
+        })
+        .catch((error) => {
+          if (window.localStorage.getItem('token') === event.newValue) setAuthError(getErrorMessage(error))
+        })
+        .finally(() => {
+          if (window.localStorage.getItem('token') === event.newValue) setAuthLoading(false)
+        })
+    }
+    window.addEventListener('storage', handleStorage)
+    return () => window.removeEventListener('storage', handleStorage)
+  }, [])
+
   const logout = useCallback(() => {
+    disconnectDiarySocket()
     window.localStorage.removeItem('token')
     setUser(null)
   }, [])

@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { disconnectDiarySocket, getDiarySocketId } from './socket.js'
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_URL || 'http://localhost:3000',
@@ -8,6 +9,8 @@ const api = axios.create({
 api.interceptors.request.use((config) => {
   const token = window.localStorage.getItem('token')
   if (token) config.headers.Authorization = `Bearer ${token}`
+  const socketId = getDiarySocketId()
+  if (socketId) config.headers['X-Diary-Socket-Id'] = socketId
   return config
 })
 
@@ -27,6 +30,7 @@ api.interceptors.response.use(
       !url.includes('/auth/register')
     ) {
       window.localStorage.removeItem('token')
+      disconnectDiarySocket()
       unauthorizedHandler()
     }
     return Promise.reject(error)

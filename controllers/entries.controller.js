@@ -2,6 +2,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Op, fn, col } = require('sequelize');
 const { Entry, Photo, Tag } = require('../models');
+const emitEntryEvent = require('../realtime/entry-events');
 
 const uploadDirectory = path.join(__dirname, '..', 'uploads');
 
@@ -146,7 +147,9 @@ async function createEntry(req, res, next) {
   try {
     const entry = await Entry.create({ ...normalizeEntryData(req.body), userId: req.user.id });
     await updateRelations(entry, req.body);
-    return res.status(201).json(await Entry.findByPk(entry.id, { include }));
+    const savedEntry = await Entry.findByPk(entry.id, { include });
+    emitEntryEvent(req, 'entry:created', savedEntry.id);
+    return res.status(201).json(savedEntry);
   } catch (error) { return next(error); }
 }
 
@@ -170,7 +173,9 @@ async function replaceEntry(req, res, next) {
       const retainedPhotos = new Set(req.body.photos);
       await removeUploadedFiles(existingEntry.photos.map((photo) => photo.url).filter((url) => !retainedPhotos.has(url)));
     }
-    return res.json(await Entry.findByPk(id, { include }));
+    const savedEntry = await Entry.findByPk(id, { include });
+    emitEntryEvent(req, 'entry:updated', savedEntry.id);
+    return res.json(savedEntry);
   } catch (error) { return next(error); }
 }
 
@@ -184,6 +189,7 @@ async function removeEntry(req, res, next) {
     }
     await Entry.destroy({ where: { id, userId: req.user.id } });
     await removeUploadedFiles(entry.photos.map((photo) => photo.url));
+    emitEntryEvent(req, 'entry:deleted', id);
     return res.status(200).json({ message: 'Entry deleted successfully' });
   } catch (error) { return next(error); }
 }

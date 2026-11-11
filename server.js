@@ -5,6 +5,7 @@ dns.setServers(['1.1.1.1']);
 
 const express = require('express');
 const cors = require('cors');
+const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const entriesRouter = require('./routes/entries.routes');
@@ -18,6 +19,7 @@ const { ValidationError } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { connectMongo, isMongoConnected } = require('./config/mongo');
+const createDiarySocket = require('./realtime/diary-socket');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -102,6 +104,10 @@ app.use((req, res) => {
   res.status(404).json({ error: 'Route not found' });
 });
 
+const httpServer = http.createServer(app);
+const io = createDiarySocket(httpServer, clientOrigins);
+app.set('io', io);
+
 async function startServer() {
   try {
     await sequelize.authenticate();
@@ -111,7 +117,7 @@ async function startServer() {
     } else {
       console.warn('MONGO_URI is not configured; MongoDB routes will return 503.');
     }
-    app.listen(port, () => {
+    httpServer.listen(port, () => {
       console.log(`Diary API server is running on port ${port}`);
     });
   } catch (error) {
