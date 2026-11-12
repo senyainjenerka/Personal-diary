@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+node_modules
+**/node_modules
+client
+dist
+coverage
+*.log
+npm-debug.log*
+*.local
+.DS_Store
+.vscode
+.idea
+tmp
+temp

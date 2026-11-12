@@ -51,6 +51,10 @@ app.get('/', (req, res) => {
   });
 });
 
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok' });
+});
+
 app.use('/entries', entriesRouter);
 app.use('/mongo/entries', mongoEntriesRouter);
 app.use('/tags', tagsRouter);

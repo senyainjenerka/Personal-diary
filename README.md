@@ -2,36 +2,97 @@
 
 REST API личного дневника на Node.js и Express с основным PostgreSQL API на Sequelize и параллельным MongoDB API на Mongoose.
 
+## Запуск всего проекта в Docker
+
+Требуются Docker Engine с поддержкой `docker compose` и свободные порты `80` и `3000`. Официальные образы Node.js, Nginx, PostgreSQL и MongoDB загружаются с зеркала `dockerhub.timeweb.cloud`. Compose запускает четыре сервиса в общей сети:
+
+| Сервис | Назначение |
+| --- | --- |
+| `frontend` | Собирает React/Vite и раздаёт файлы через Nginx на порту 80. |
+| `backend` | Запускает Express, Socket.IO и существующие миграции Sequelize. |
+| `postgres` | Хранит реляционные данные в постоянном томе `postgres-data`. |
+| `mongo` | Хранит документы MongoDB в постоянном томе `mongo-data`. |
+
+Скопируйте пример конфигурации, если локального `.env` ещё нет, и замените демонстрационные значения секретов и паролей:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Для запуска:
+
+```powershell
+docker compose up --build
+```
+
+Миграции уже существующей схемы запускаются при старте backend; seeders автоматически не запускаются. Vite при сборке получает браузерный адрес API `http://localhost:3000` (не имя Compose-сервиса). Поэтому backend публикуется на порту 3000, а CORS разрешает `http://localhost` и `http://127.0.0.1`. Для другого адреса настройте `VITE_API_URL` и `CLIENT_ORIGIN` в `.env` и пересоберите frontend.
+
+Полезные команды PowerShell:
+
+```powershell
+# Остановить контейнеры; тома и данные сохраняются
+docker compose down
+
+# Посмотреть логи всех сервисов или одного сервиса
+docker compose logs -f
+docker compose logs -f backend
+
+# Посмотреть контейнеры проекта
+docker compose ps
+
+# ОСТОРОЖНО: удалить контейнеры и все постоянные тома с данными
+docker compose down --volumes
+```
+
+Фотографии находятся в постоянном томе `uploads`. Команда `docker compose down` сохраняет все три тома; `docker compose down --volumes` безвозвратно удаляет данные PostgreSQL, MongoDB и загруженные фотографии.
+
+Backend также отвечает на `http://localhost:3000/health`. PostgreSQL и MongoDB проверяются healthcheck перед запуском backend; frontend стартует после готовности backend.
+
 ## Переменные окружения
 
 Создайте `.env` на основе `.env.example`:
 
 ```env
 PORT=3000
-MONGO_URI=
-DATABASE_URL=postgresql://postgres:password@localhost:5432/diary
-JWT_SECRET=длинная_случайная_строка
-DEMO_USER_PASSWORD=пароль_локального_демо-пользователя
-CLIENT_ORIGIN=http://localhost:5173,http://127.0.0.1:5173
+POSTGRES_DB=diary
+POSTGRES_USER=diary
+POSTGRES_PASSWORD=change-me-local-only
+DATABASE_URL=postgresql://diary:change-me-local-only@localhost:5432/diary
+MONGO_URI=mongodb://mongo:27017/diary
+JWT_SECRET=replace-with-a-long-random-value
+DEMO_USER_PASSWORD=replace-with-a-local-demo-password
+CLIENT_ORIGIN=http://localhost,http://127.0.0.1
+VITE_API_URL=http://localhost:3000
 ```
 
-`.env` не коммитится. `DATABASE_URL` должен указывать на локальную базу PostgreSQL; создайте базу `diary` перед запуском миграций. Для MongoDB возьмите URI в MongoDB Atlas (Connect → Drivers) или укажите URI локального сервера; в Atlas также создайте Database User и разрешите IP приложения в Network Access. Если пароль содержит специальные URL-символы, закодируйте их. Без `MONGO_URI` существующий PostgreSQL API продолжает работать, а MongoDB-маршруты отвечают `503`. `JWT_SECRET` используйте длинный и случайный. Пароль демо-пользователя задаётся только в `.env`, сид сохраняет в базе исключительно bcrypt-хеш. `CLIENT_ORIGIN` задаёт разрешённые origins для CORS через запятую; по умолчанию разрешены `http://localhost:5173` и `http://127.0.0.1:5173`.
+| Переменная | Назначение |
+| --- | --- |
+| `PORT` | Порт Express-сервера (в Compose — `3000`). |
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | Создание PostgreSQL базы и пользователя; Compose использует их и для `DATABASE_URL`, поэтому пароль должен состоять из URL-безопасных символов. |
+| `DATABASE_URL` | URL PostgreSQL для запуска без Compose; Compose формирует внутренний URL с хостом `postgres`. |
+| `MONGO_URI` | URI базы для Mongoose; в Compose должен указывать на сервис `mongo`. |
+| `JWT_SECRET` | Секрет подписи JWT; замените демонстрационное значение. |
+| `DEMO_USER_PASSWORD` | Пароль для ручного запуска демо-seeder; автоматически не используется. |
+| `CLIENT_ORIGIN` | Список разрешённых CORS origins, разделённых запятыми. |
+| `VITE_API_URL` | Адрес API, встраиваемый при сборке frontend; браузер использует `http://localhost:3000`. |
+
+`.env` не коммитится. В Docker Compose PostgreSQL URL собирается из `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` с внутренним хостом `postgres`, независимо от значения `DATABASE_URL` в `.env`; используйте для `POSTGRES_PASSWORD` URL-безопасные символы. `MONGO_URI` по умолчанию указывает на `mongo`. Если в уже существующем `.env` URI ведёт во внешнюю MongoDB, замените его для Compose на `mongodb://mongo:27017/diary`. Для локального запуска Node.js вне Compose укажите в `DATABASE_URL` адрес PostgreSQL с хостом `localhost`, а в `MONGO_URI` — URI локальной MongoDB или MongoDB Atlas; специальные символы в пароле URI должны быть закодированы. Без `MONGO_URI` существующий PostgreSQL API продолжает работать, а MongoDB-маршруты отвечают `503`. Замените демонстрационный `JWT_SECRET` длинным случайным значением. Seed демо-пользователя не выполняется автоматически; если запускаете его вручную, задайте `DEMO_USER_PASSWORD`. `CLIENT_ORIGIN` задаёт разрешённые origins для CORS через запятую.
 
 ## Первый запуск
 
-Требуется Node.js 18 или новее.
+Для локального запуска backend требуется Node.js 18 или новее; сборка frontend на текущей версии Vite требует Node.js 20.19+ (или 22.12+).
 
 ```bash
 npm install
-npm run db:migrate
-npm run db:seed
+npm run db:migrate -- --config config/config.js --env development
+npm run db:seed -- --config config/config.js --env development
 npm run dev
 ```
 
 Для обычного запуска используйте `npm start`. Сбросить схему и повторно загрузить сиды можно командой `npm run db:reset`.
 
 Проверить клиент из корня проекта можно командами `npm run lint` и `npm run build`. Для них предварительно установите клиентские зависимости: `npm install --prefix client`.
-После получения обновлений схемы базы данных примените новые миграции командой `npm run db:migrate`.
+После получения обновлений схемы базы данных примените новые миграции командой `npm run db:migrate -- --config config/config.js --env development`.
 Запустить автоматические проверки API и Mongoose-модели можно командой `npm test`.
 
 Демо-записи принадлежат аккаунту `demo@diary.local`; пароль задаётся в `.env` через `DEMO_USER_PASSWORD`.
