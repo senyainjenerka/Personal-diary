@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
+import flower from './assets/flover.png'
 import AuthPanel from './components/AuthPanel.jsx'
 import EntryManager from './components/EntryManager.jsx'
 import { fetchProfile, getErrorMessage, setUnauthorizedHandler } from './api.js'
@@ -68,7 +69,7 @@ function App() {
   return (
     <main className="app-shell">
       <header className="app-header">
-       <img className="header-deco header-deco-leaf" src="/src/assets/flover.png" alt="" />
+        <img className="header-deco header-deco-leaf" src={flower} alt="" />
         <div className="header-title">
           <p className="header-kicker">личный дневник</p>
           <h1>Мой дневник</h1>
