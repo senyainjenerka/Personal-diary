@@ -8,5 +8,7 @@ module.exports = (sequelize) => sequelize.define('Entry', {
   mood: { type: DataTypes.STRING, allowNull: true },
   isPrivate: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
   userId: { type: DataTypes.INTEGER, allowNull: true },
-  location: { type: DataTypes.STRING, allowNull: true }
-}, { tableName: 'Entries' });
+  location: { type: DataTypes.STRING, allowNull: true },
+  diaryId: { type: DataTypes.INTEGER, allowNull: true },
+  isBookmarked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }
+}, { tableName: 'Entries', paranoid: true });

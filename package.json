@@ -10,8 +10,7 @@
     "build": "npm run build --prefix client",
     "test": "node --test",
     "db:migrate": "sequelize-cli db:migrate",
-    "db:seed": "sequelize-cli db:seed:all",
-    "db:reset": "sequelize-cli db:migrate:undo:all && npm run db:migrate && npm run db:seed"
+    "db:reset": "sequelize-cli db:migrate:undo:all --config config/config.js --env development && npm run db:migrate -- --config config/config.js --env development"
   },
   "keywords": [
     "diary",
@@ -21,7 +20,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "bcrypt": "^5.1.1",
+    "bcrypt": "^6.0.0",
     "cors": "^2.8.6",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
@@ -31,10 +30,19 @@
     "pg": "^8.13.1",
     "pg-hstore": "^2.3.4",
     "sequelize": "^6.37.5",
-    "socket.io": "^4.8.4"
+    "socket.io": "^4.8.4",
+    "telegraf": "^4.16.3"
   },
   "devDependencies": {
     "nodemon": "^3.1.7",
     "sequelize-cli": "^6.6.2"
+  },
+  "overrides": {
+    "qs": "^6.17.1",
+    "glob": "^14.0.2",
+    "minimatch": "^11.0.9",
+    "sequelize": {
+      "uuid": "^11.1.1"
+    }
   }
 }

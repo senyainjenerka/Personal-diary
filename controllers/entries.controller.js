@@ -1,8 +1,10 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Op, fn, col } = require('sequelize');
-const { Entry, Photo, Tag } = require('../models');
+const { Entry, Photo, Tag, Diary, EntryRevision } = require('../models');
 const emitEntryEvent = require('../realtime/entry-events');
+const logActivity = require('../services/activity-log');
+const { getDigest } = require('../services/digest');
 
 const uploadDirectory = path.join(__dirname, '..', 'uploads');
 
@@ -48,6 +50,15 @@ function validateEntryData(data, partial = false) {
     return 'Field "location" must be a string';
   }
 
+  if (data.diaryId !== undefined && data.diaryId !== null &&
+      (!Number.isInteger(Number(data.diaryId)) || Number(data.diaryId) < 1)) {
+    return 'Field "diaryId" must be a positive integer or null';
+  }
+
+  if (data.isBookmarked !== undefined && typeof data.isBookmarked !== 'boolean') {
+    return 'Field "isBookmarked" must be a boolean';
+  }
+
   return null;
 }
 
@@ -61,10 +72,10 @@ function normalizeEntryData(data) {
   return entryData;
 }
 
-const include = [{ association: 'photos' }, { association: 'tags' }];
+const include = [{ association: 'photos' }, { association: 'tags' }, { association: 'diary' }];
 
 async function getAllEntries(req, res, next) {
-  const { search, tag, mood, isPrivate, sort, date } = req.query;
+  const { search, tag, mood, isPrivate, sort, date, diaryId } = req.query;
   const parsedLimit = Number.parseInt(req.query.limit, 10);
   const parsedOffset = Number.parseInt(req.query.offset, 10);
   const limit = Math.min(Math.max(parsedLimit || 5, 1), 50);
@@ -76,8 +87,31 @@ async function getAllEntries(req, res, next) {
   if (date && !isValidDateOnly(date)) {
     return res.status(400).json({ error: 'Invalid date format; expected YYYY-MM-DD' });
   }
+  if (req.query.bookmarked !== undefined && req.query.bookmarked !== 'true' && req.query.bookmarked !== 'false') {
+    return res.status(400).json({ error: 'Query parameter "bookmarked" must be true or false' });
+  }
+  if (req.query.hasPhotos !== undefined && req.query.hasPhotos !== 'true' && req.query.hasPhotos !== 'false') {
+    return res.status(400).json({ error: 'Query parameter "hasPhotos" must be true or false' });
+  }
 
   const where = { userId: req.user.id };
+  if (diaryId !== undefined) {
+    if (diaryId === 'none') where.diaryId = null;
+    else {
+      const parsedDiaryId = Number(diaryId);
+      if (!Number.isInteger(parsedDiaryId) || parsedDiaryId < 1) {
+        return res.status(400).json({ error: 'Query parameter "diaryId" must be a positive integer or none' });
+      }
+      where.diaryId = parsedDiaryId;
+    }
+  }
+  if (req.query.bookmarked !== undefined) where.isBookmarked = req.query.bookmarked === 'true';
+  const photoFilter = req.query.hasPhotos === 'true'
+    ? { association: 'photos', required: true }
+    : include[0];
+  if (req.query.hasPhotos === 'false') {
+    where[Op.and] = [...(where[Op.and] || []), { '$photos.id$': null }];
+  }
   if (isPrivate !== undefined && isPrivate !== '') where.isPrivate = isPrivate === 'true';
   if (mood) where.mood = mood;
   if (date) where.date = date;
@@ -108,7 +142,7 @@ async function getAllEntries(req, res, next) {
         : [['date', 'DESC'], ['id', 'DESC']];
     const result = await Entry.findAndCountAll({
       where,
-      include,
+      include: [photoFilter, ...include.slice(1)],
       distinct: true,
       order,
       limit,
@@ -145,10 +179,15 @@ async function createEntry(req, res, next) {
   }
 
   try {
+    if (req.body.diaryId !== undefined && req.body.diaryId !== null) {
+      const diary = await Diary.findOne({ where: { id: req.body.diaryId, userId: req.user.id, isArchived: false } });
+      if (!diary) return res.status(400).json({ error: 'Diary not found or archived' });
+    }
     const entry = await Entry.create({ ...normalizeEntryData(req.body), userId: req.user.id });
     await updateRelations(entry, req.body);
     const savedEntry = await Entry.findByPk(entry.id, { include });
     emitEntryEvent(req, 'entry:created', savedEntry.id);
+    await logActivity({ userId: req.user.id, action: 'created', entryId: savedEntry.id, meta: { title: savedEntry.title } });
     return res.status(201).json(savedEntry);
   } catch (error) { return next(error); }
 }
@@ -166,6 +205,18 @@ async function replaceEntry(req, res, next) {
     if (!existingEntry || existingEntry.userId !== req.user.id) {
       return res.status(404).json({ error: 'Entry not found' });
     }
+    if (req.body.diaryId !== undefined && req.body.diaryId !== null) {
+      const diary = await Diary.findOne({ where: { id: req.body.diaryId, userId: req.user.id } });
+      if (!diary || (diary.isArchived && existingEntry.diaryId !== diary.id)) {
+        return res.status(400).json({ error: 'Diary not found or archived' });
+      }
+    }
+    await EntryRevision.create({
+      entryId: existingEntry.id,
+      title: existingEntry.title,
+      content: existingEntry.content,
+      mood: existingEntry.mood
+    });
     await Entry.update(normalizeEntryData(req.body), { where: { id, userId: req.user.id } });
     const entry = await Entry.findByPk(id);
     await updateRelations(entry, req.body);
@@ -175,6 +226,7 @@ async function replaceEntry(req, res, next) {
     }
     const savedEntry = await Entry.findByPk(id, { include });
     emitEntryEvent(req, 'entry:updated', savedEntry.id);
+    await logActivity({ userId: req.user.id, action: 'updated', entryId: savedEntry.id, meta: { title: savedEntry.title } });
     return res.json(savedEntry);
   } catch (error) { return next(error); }
 }
@@ -188,19 +240,42 @@ async function removeEntry(req, res, next) {
       return res.status(404).json({ error: 'Entry not found' });
     }
     await Entry.destroy({ where: { id, userId: req.user.id } });
-    await removeUploadedFiles(entry.photos.map((photo) => photo.url));
     emitEntryEvent(req, 'entry:deleted', id);
+    await logActivity({ userId: req.user.id, action: 'deleted', entryId: id, meta: { title: entry.title } });
     return res.status(200).json({ message: 'Entry deleted successfully' });
   } catch (error) { return next(error); }
 }
 
 async function getStats(req, res, next) {
+  const today = req.query.date || new Date().toISOString().slice(0, 10);
+  if (!isValidDateOnly(today)) {
+    return res.status(400).json({ error: 'Query parameter "date" must be a valid YYYY-MM-DD date' });
+  }
+  const month = req.query.month || today.slice(0, 7);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+    return res.status(400).json({ error: 'Query parameter "month" must be a valid YYYY-MM value' });
+  }
+
   try {
-    const entries = await Entry.findAll({
-      where: { userId: req.user.id },
-      attributes: ['content', 'mood', 'isPrivate'],
-      raw: true,
-    });
+    const [entries, todayCount, bookmarkedCount, withPhotosCount, questionAnswersCount] = await Promise.all([
+      Entry.findAll({
+        where: { userId: req.user.id },
+        attributes: ['content', 'mood', 'isPrivate'],
+        raw: true,
+      }),
+      Entry.count({ where: { userId: req.user.id, date: today } }),
+      Entry.count({ where: { userId: req.user.id, isBookmarked: true } }),
+      Entry.count({
+        where: { userId: req.user.id },
+        include: [{ association: 'photos', required: true }],
+        distinct: true
+      }),
+      Entry.count({
+        where: { userId: req.user.id },
+        include: [{ association: 'tags', where: { name: 'вопрос-дня' }, required: true }],
+        distinct: true
+      }),
+    ]);
     const byMood = {};
     let words = 0;
     let privateCount = 0;
@@ -210,12 +285,16 @@ async function getStats(req, res, next) {
       if (entry.content) words += entry.content.split(/\s+/).filter(Boolean).length;
     }
 
-    const now = new Date();
-    const startDate = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
-    startDate.setUTCDate(startDate.getUTCDate() - 364);
+    const startDate = `${month}-01`;
+    const endDate = new Date(`${startDate}T00:00:00.000Z`);
+    endDate.setUTCMonth(endDate.getUTCMonth() + 1);
+    endDate.setUTCDate(endDate.getUTCDate() - 1);
     const calendar = await Entry.findAll({
       attributes: ['date', [fn('COUNT', col('id')), 'count']],
-      where: { userId: req.user.id, date: { [Op.gte]: startDate.toISOString().slice(0, 10) } },
+      where: {
+        userId: req.user.id,
+        date: { [Op.between]: [startDate, endDate.toISOString().slice(0, 10)] }
+      },
       group: ['date'],
       order: [['date', 'ASC']],
       raw: true,
@@ -223,6 +302,10 @@ async function getStats(req, res, next) {
     const publicCount = entries.length - privateCount;
     return res.json({
       total: entries.length,
+      today: todayCount,
+      bookmarked: bookmarkedCount,
+      withPhotos: withPhotosCount,
+      questionAnswers: questionAnswersCount,
       private: privateCount,
       public: publicCount,
       privateCount,
@@ -254,6 +337,173 @@ async function getRandomEntry(req, res, next) {
     const selected = entries[Math.floor(Math.random() * entries.length)];
     const entry = await Entry.findOne({ where: { id: selected.id, userId: req.user.id }, include });
     return res.json(entry);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getTrash(req, res, next) {
+  try {
+    const entries = await Entry.findAll({
+      where: { userId: req.user.id, deletedAt: { [Op.ne]: null } },
+      paranoid: false,
+      include,
+      order: [['deletedAt', 'DESC']]
+    });
+    return res.json(entries);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function restoreEntry(req, res, next) {
+  const id = parseId(req.params.id);
+  try {
+    const entry = id === null ? null : await Entry.findOne({
+      where: { id, userId: req.user.id },
+      paranoid: false
+    });
+    if (!entry || !entry.deletedAt) return res.status(404).json({ error: 'Deleted entry not found' });
+    await entry.restore();
+    const restored = await Entry.findByPk(id, { include });
+    emitEntryEvent(req, 'entry:restored', id);
+    await logActivity({ userId: req.user.id, action: 'restored', entryId: id, meta: { title: restored.title } });
+    return res.json(restored);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function forceDeleteEntry(req, res, next) {
+  const id = parseId(req.params.id);
+  try {
+    const entry = id === null ? null : await Entry.findOne({
+      where: { id, userId: req.user.id },
+      paranoid: false,
+      include: [{ association: 'photos' }]
+    });
+    if (!entry) return res.status(404).json({ error: 'Entry not found' });
+    const photoUrls = entry.photos.map((photo) => photo.url);
+    await entry.destroy({ force: true });
+    await removeUploadedFiles(photoUrls);
+    emitEntryEvent(req, 'entry:deleted', id);
+    await logActivity({ userId: req.user.id, action: 'deleted', entryId: id, meta: { permanent: true } });
+    return res.status(200).json({ message: 'Entry permanently deleted' });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getRevisions(req, res, next) {
+  const id = parseId(req.params.id);
+  try {
+    const entry = id === null ? null : await Entry.findOne({ where: { id, userId: req.user.id } });
+    if (!entry) return res.status(404).json({ error: 'Entry not found' });
+    const revisions = await EntryRevision.findAll({
+      where: { entryId: id },
+      order: [['createdAt', 'DESC']]
+    });
+    return res.json(revisions);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function restoreRevision(req, res, next) {
+  const id = parseId(req.params.id);
+  const revisionId = parseId(req.params.revisionId);
+  try {
+    const entry = id === null ? null : await Entry.findOne({ where: { id, userId: req.user.id } });
+    const revision = !entry || revisionId === null
+      ? null
+      : await EntryRevision.findOne({ where: { id: revisionId, entryId: id } });
+    if (!entry || !revision) return res.status(404).json({ error: 'Entry revision not found' });
+    await EntryRevision.create({
+      entryId: entry.id,
+      title: entry.title,
+      content: entry.content,
+      mood: entry.mood
+    });
+    await entry.update({
+      title: revision.title,
+      content: revision.content,
+      mood: revision.mood
+    });
+    const updated = await Entry.findByPk(id, { include });
+    emitEntryEvent(req, 'entry:updated', id);
+    await logActivity({ userId: req.user.id, action: 'updated', entryId: id, meta: { restoredRevisionId: revision.id } });
+    return res.json(updated);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function toggleBookmark(req, res, next) {
+  const id = parseId(req.params.id);
+  try {
+    const entry = id === null ? null : await Entry.findOne({ where: { id, userId: req.user.id } });
+    if (!entry) return res.status(404).json({ error: 'Entry not found' });
+    await entry.update({ isBookmarked: !entry.isBookmarked });
+    const updated = await Entry.findByPk(id, { include });
+    emitEntryEvent(req, 'entry:updated', id);
+    await logActivity({
+      userId: req.user.id,
+      action: 'updated',
+      entryId: id,
+      meta: { isBookmarked: updated.isBookmarked }
+    });
+    return res.json(updated);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getExportEntries(req, res, next) {
+  const { from, to, diaryId } = req.query;
+  if ((from && !isValidDateOnly(from)) || (to && !isValidDateOnly(to))) {
+    return res.status(400).json({ error: 'Date filters must use YYYY-MM-DD format' });
+  }
+  if (from && to && from > to) {
+    return res.status(400).json({ error: 'from date must not be after to date' });
+  }
+  const where = { userId: req.user.id };
+  if (from && to) where.date = { [Op.between]: [from, to] };
+  else if (from) where.date = { [Op.gte]: from };
+  else if (to) where.date = { [Op.lte]: to };
+  if (diaryId) {
+    const parsedDiaryId = parseId(diaryId);
+    if (parsedDiaryId === null) return res.status(400).json({ error: 'diaryId must be a positive integer' });
+    where.diaryId = parsedDiaryId;
+  }
+  try {
+    const entries = await Entry.findAll({ where, include, order: [['date', 'ASC'], ['id', 'ASC']] });
+    return res.json(entries);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getMindMap(req, res, next) {
+  try {
+    const entries = await Entry.findAll({
+      where: { userId: req.user.id },
+      attributes: ['id', 'title', 'content', 'date', 'location', 'diaryId'],
+      include: [{ association: 'diary', attributes: ['id', 'name', 'icon'] }, { association: 'tags', attributes: ['id', 'name'] }],
+      order: [['date', 'DESC']]
+    });
+    return res.json(entries);
+  } catch (error) {
+    return next(error);
+  }
+}
+
+async function getPeriodDigest(req, res, next) {
+  const period = req.query.period || 'week';
+  if (period !== 'week' && period !== 'month') {
+    return res.status(400).json({ error: 'period must be week or month' });
+  }
+  try {
+    return res.json(await getDigest(req.user.id, period));
   } catch (error) {
     return next(error);
   }
@@ -306,4 +556,13 @@ module.exports = {
   removeEntry,
   getStats,
   getRandomEntry,
+  getTrash,
+  restoreEntry,
+  forceDeleteEntry,
+  getRevisions,
+  restoreRevision,
+  toggleBookmark,
+  getExportEntries,
+  getMindMap,
+  getPeriodDigest,
 };

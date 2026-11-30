@@ -5,6 +5,7 @@ const entryNotifications = {
   'entry:created': 'В другой вкладке создана новая запись',
   'entry:updated': 'Запись обновлена в другой вкладке',
   'entry:deleted': 'Запись удалена в другой вкладке',
+  'entry:restored': 'Запись восстановлена из корзины',
 }
 
 export default function useDiarySocket(onDiaryChanged) {

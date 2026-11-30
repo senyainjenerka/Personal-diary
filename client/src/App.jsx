@@ -3,6 +3,7 @@ import './App.css'
 import flower from './assets/flover.png'
 import AuthPanel from './components/AuthPanel.jsx'
 import EntryManager from './components/EntryManager.jsx'
+import TelegramLinkButton from './components/TelegramLinkButton.jsx'
 import { fetchProfile, getErrorMessage, setUnauthorizedHandler } from './api.js'
 import { disconnectDiarySocket } from './socket.js'
 
@@ -77,6 +78,7 @@ function App() {
           {user && (
             <div className="account-bar">
               <span>{user.email}</span>
+              <TelegramLinkButton connected={Boolean(user.telegramChatId)} />
               <button className="text-button" type="button" onClick={logout}>Выйти</button>
             </div>
           )}

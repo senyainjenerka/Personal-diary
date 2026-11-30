@@ -21,15 +21,16 @@ function getToday() {
   return `${year}-${month}-${day}`
 }
 
-function createEmptyForm() {
+function createEmptyForm(prompt = '', initialTags = '') {
   return {
-    title: '',
+    title: prompt,
     content: '',
     date: getToday(),
     mood: '',
     location: '',
     isPrivate: true,
-    tags: '',
+    tags: initialTags,
+    diaryId: '',
   }
 }
 
@@ -52,7 +53,7 @@ function normalizeTags(value) {
   })
 }
 
-function getInitialForm(entry) {
+function getInitialForm(entry, prompt, initialTags) {
   if (entry) {
     return {
       title: entry.title,
@@ -62,32 +63,36 @@ function getInitialForm(entry) {
       location: entry.location ?? '',
       isPrivate: entry.isPrivate,
       tags: entry.tags.join(', '),
+      diaryId: entry.diaryId ? String(entry.diaryId) : '',
     }
   }
 
+  if (prompt || initialTags) return createEmptyForm(prompt, initialTags)
+
   const savedDraft = readJSON('diary:draft', null)
   if (!savedDraft || typeof savedDraft !== 'object' || Array.isArray(savedDraft)) {
-    return createEmptyForm()
+    return createEmptyForm(prompt, initialTags)
   }
   const draft = { ...savedDraft }
   delete draft.photos
-  return { ...createEmptyForm(), ...draft }
+  return { ...createEmptyForm(prompt), ...draft }
 }
 
-function EntryForm({ entry, onSave, onCancel }) {
-  const [form, setForm] = useState(() => getInitialForm(entry))
+function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave, onCancel }) {
+  const [form, setForm] = useState(() => getInitialForm(entry, prompt, initialTags))
   const [error, setError] = useState('')
   const [selectedFiles, setSelectedFiles] = useState([])
   const [existingPhotos, setExistingPhotos] = useState(() => entry?.photos ?? [])
   const fileInputRef = useRef(null)
   const [uploadProgress, setUploadProgress] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
+  const isQuestionAnswer = Boolean(prompt || initialTags)
   const debouncedDraft = useDebounce(form, 500)
   const isDraftPending = JSON.stringify(form) !== JSON.stringify(debouncedDraft)
 
   
   useEffect(() => {
-    if (entry) return
+    if (entry || isQuestionAnswer) return
     const isEmpty =
       !formHasContent(debouncedDraft) &&
       debouncedDraft.date === getToday() &&
@@ -98,7 +103,7 @@ function EntryForm({ entry, onSave, onCancel }) {
     } else {
       writeJSON('diary:draft', debouncedDraft)
     }
-  }, [debouncedDraft, entry])
+  }, [debouncedDraft, entry, isQuestionAnswer])
 
   function updateField(event) {
     const { name, value, type, checked } = event.target
@@ -133,6 +138,7 @@ function EntryForm({ entry, onSave, onCancel }) {
         location: form.location.trim(),
         isPrivate: form.isPrivate,
         tags: normalizeTags(form.tags),
+        diaryId: form.diaryId ? Number(form.diaryId) : null,
       }
       if (!entry || selectedFiles.length > 0 || existingPhotos.length !== entry.photos.length) {
         payload.photos = [...existingPhotos, ...uploadedPhotos]
@@ -172,7 +178,7 @@ function EntryForm({ entry, onSave, onCancel }) {
     }
   }
 
-  const showDraftStatus = !entry
+  const showDraftStatus = !entry && !isQuestionAnswer
 
   return (
     <form className="entry-form" onSubmit={handleSubmit} onKeyDown={handleKeyDown}>
@@ -207,6 +213,15 @@ function EntryForm({ entry, onSave, onCancel }) {
         <select id="entry-mood" name="mood" value={form.mood} onChange={updateField}>
           <option value="">Не выбрано</option>
           {moods.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="entry-diary">Дневник</label>
+        <select id="entry-diary" name="diaryId" value={form.diaryId} onChange={updateField}>
+          <option value="">Без дневника</option>
+          {diaries.map((diary) => (
+            <option value={diary.id} key={diary.id}>{diary.icon} {diary.name}</option>
+          ))}
         </select>
       </div>
       <div className="field">

@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
+const jwt = require('jsonwebtoken');
 
 const app = require('../server');
 
@@ -13,4 +14,37 @@ test('GET /health responds with an OK status', async (context) => {
   const response = await fetch(`http://127.0.0.1:${server.address().port}/health`);
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { status: 'ok' });
+});
+
+test('Mongo activity degrades cleanly and the old Mongo entry route is removed', async (context) => {
+  process.env.JWT_SECRET ||= 'test-secret';
+  const token = jwt.sign({ id: 1, email: 'test@example.com' }, process.env.JWT_SECRET);
+  const server = app.listen(0, '127.0.0.1');
+  context.after(() => new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  }));
+  await new Promise((resolve) => server.once('listening', resolve));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+
+  const activityResponse = await fetch(`${baseUrl}/activity`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(activityResponse.status, 503);
+  assert.match((await activityResponse.json()).error, /MongoDB/);
+
+  const oldRouteResponse = await fetch(`${baseUrl}/mongo/entries`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(oldRouteResponse.status, 404);
+
+  const invalidMonthResponse = await fetch(`${baseUrl}/entries/stats?month=2026-13`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(invalidMonthResponse.status, 400);
+
+  const invalidDiaryResponse = await fetch(`${baseUrl}/diaries/not-an-id`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(invalidDiaryResponse.status, 404);
 });

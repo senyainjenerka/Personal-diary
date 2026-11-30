@@ -10,6 +10,18 @@ import {
 
 const PAGE_SIZE = 5
 
+function getLocalDate() {
+  const date = new Date()
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function getLocalMonth() {
+  return getLocalDate().slice(0, 7)
+}
+
 function matchesFilters(entry, filters) {
   if (filters.search) {
     const search = filters.search.toLocaleLowerCase('ru-RU')
@@ -20,6 +32,9 @@ function matchesFilters(entry, filters) {
   if (filters.mood && entry.mood !== filters.mood) return false
   if (filters.isPrivate !== undefined && entry.isPrivate !== (filters.isPrivate === 'true')) return false
   if (filters.date && entry.date !== filters.date) return false
+  if (filters.bookmarked === 'true' && !entry.isBookmarked) return false
+  if (filters.hasPhotos === 'true' && entry.photos.length === 0) return false
+  if (filters.diaryId && String(entry.diaryId) !== String(filters.diaryId)) return false
   return true
 }
 
@@ -79,9 +94,9 @@ export default function useEntries(filters) {
     }
   }, [filters])
 
-  const refreshStats = useCallback(async () => {
+  const refreshStats = useCallback(async (month = getLocalMonth()) => {
     try {
-      setStats(await fetchStats())
+      setStats(await fetchStats(getLocalDate(), month))
       setStatsError('')
     } catch (requestError) {
       setStatsError(getErrorMessage(requestError))
@@ -98,14 +113,9 @@ export default function useEntries(filters) {
     }
   }, [loadEntries])
 
-  useEffect(() => {
-    const startupTimer = window.setTimeout(refreshStats, 0)
-    return () => window.clearTimeout(startupTimer)
-  }, [refreshStats])
-
   const reload = useCallback(() => loadEntries(), [loadEntries])
 
-  const addEntry = useCallback(async (entry) => {
+  const addEntry = useCallback(async (entry, statsMonth) => {
     const temporaryId = `pending-${Date.now()}-${Math.random().toString(36).slice(2)}`
     const optimisticEntry = { ...entry, id: temporaryId, _pending: true }
     const isVisible = matchesFilters(optimisticEntry, filters)
@@ -134,10 +144,10 @@ export default function useEntries(filters) {
       throw error
     }
 
-    await Promise.all([loadEntries(), refreshStats()])
+    await Promise.all([loadEntries(), refreshStats(statsMonth)])
   }, [filters, loadEntries, refreshStats])
 
-  const updateEntry = useCallback(async (id, entry) => {
+  const updateEntry = useCallback(async (id, entry, statsMonth) => {
     const previousEntry = entries.find((item) => item.id === id)
     const previousIndex = entries.findIndex((item) => item.id === id)
     const optimisticEntry = { ...previousEntry, ...entry, id, _pending: true }
@@ -182,10 +192,10 @@ export default function useEntries(filters) {
       }
     }
 
-    await Promise.all([loadEntries(), refreshStats()])
+    await Promise.all([loadEntries(), refreshStats(statsMonth)])
   }, [entries, filters, loadEntries, refreshStats])
 
-  const removeEntry = useCallback(async (id) => {
+  const removeEntry = useCallback(async (id, statsMonth) => {
     const previousIndex = entries.findIndex((item) => item.id === id)
     const previousEntry = entries[previousIndex]
     if (previousEntry) {
@@ -207,7 +217,7 @@ export default function useEntries(filters) {
       throw error
     }
 
-    await Promise.all([loadEntries(), refreshStats()])
+    await Promise.all([loadEntries(), refreshStats(statsMonth)])
   }, [entries, loadEntries, refreshStats])
 
   const loadMore = useCallback(() => {
@@ -224,6 +234,7 @@ export default function useEntries(filters) {
     error,
     statsError,
     reload,
+    refreshStats,
     loadMore,
     addEntry,
     updateEntry,

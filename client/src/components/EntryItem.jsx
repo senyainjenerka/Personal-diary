@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { fileUrl } from '../api.js'
+import PhotoGallery from './PhotoGallery.jsx'
 
 const moodLabels = {
   happy: 'радостно',
@@ -46,7 +46,7 @@ function highlightText(text, query) {
   )
 }
 
-function EntryItem({ entry, search, onEdit, onDelete }) {
+function EntryItem({ entry, search, onEdit, onDelete, onToggleBookmark, onHistory }) {
   const formattedDate = formatDate(entry.date)
 
   return (
@@ -77,6 +77,7 @@ function EntryItem({ entry, search, onEdit, onDelete }) {
           </div>
         </div>
         <div className="entry-stamps">
+          {entry.diary && <span className="mood-stamp">{entry.diary.icon} {entry.diary.name}</span>}
           {entry.mood && <span className="mood-stamp">{moodLabels[entry.mood] ?? entry.mood}</span>}
           {entry.location && <span className="entry-location">{entry.location}</span>}
         </div>
@@ -86,22 +87,14 @@ function EntryItem({ entry, search, onEdit, onDelete }) {
             {entry.tags.map((tag, index) => <span className="tag-text" key={`${tag}-${index}`}>#{tag}</span>)}
           </p>
         )}
-        {entry.photos.length > 0 && (
-          <div className="photo-list" aria-label="Фотографии записи">
-            {entry.photos.map((photo, index) => (
-              <img
-                className={`entry-photo entry-photo-${index % 2}`}
-                key={`${photo}-${index}`}
-                src={fileUrl(photo)}
-                alt={`Фото ${index + 1} к записи «${entry.title}»`}
-                onError={(event) => {
-                  event.currentTarget.hidden = true
-                }}
-              />
-            ))}
-          </div>
-        )}
+        <PhotoGallery photos={entry.photos} title={entry.title} />
         <div className="entry-actions">
+          <button className="text-button" type="button" onClick={() => onToggleBookmark(entry.id)} disabled={entry._pending}>
+            {entry.isBookmarked ? '★ В закладках' : '☆ В закладки'}
+          </button>
+          <button className="text-button" type="button" onClick={() => onHistory(entry.id)} disabled={entry._pending}>
+            История версий
+          </button>
           <button className="text-button" type="button" onClick={() => onEdit(entry.id)} disabled={entry._pending}>
             Править
           </button>

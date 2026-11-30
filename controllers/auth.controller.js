@@ -1,6 +1,8 @@
 const bcrypt = require('bcrypt');
+const crypto = require('node:crypto');
 const jwt = require('jsonwebtoken');
 const { User } = require('../models');
+const ensureDefaultDiaries = require('../services/default-diaries');
 
 const invalidCredentials = 'Invalid email or password';
 
@@ -18,6 +20,7 @@ async function register(req, res, next) {
 
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await User.create({ email: normalizedEmail, passwordHash });
+    await ensureDefaultDiaries(user.id);
     const { passwordHash: omittedPasswordHash, ...publicUser } = user.toJSON();
     return res.status(201).json(publicUser);
   } catch (error) {
@@ -58,6 +61,7 @@ async function login(req, res, next) {
     user.failedLoginAttempts = 0;
     user.lockUntil = null;
     await user.save();
+    await ensureDefaultDiaries(user.id);
     const token = jwt.sign({ id: user.id, email: user.email }, process.env.JWT_SECRET, { expiresIn: '1h' });
     return res.json({ token });
   } catch (error) {
@@ -67,7 +71,9 @@ async function login(req, res, next) {
 
 async function getProfile(req, res, next) {
   try {
-    const user = await User.findByPk(req.user.id, { attributes: { exclude: ['passwordHash'] } });
+    const user = await User.findByPk(req.user.id, {
+      attributes: { exclude: ['passwordHash', 'telegramLinkCode', 'telegramLinkExpiresAt'] }
+    });
     if (!user) {
       return res.status(404).json({ error: 'User not found' });
     }
@@ -77,4 +83,24 @@ async function getProfile(req, res, next) {
   }
 }
 
-module.exports = { register, login, getProfile };
+async function createTelegramLink(req, res, next) {
+  if (!process.env.TELEGRAM_BOT_TOKEN) {
+    return res.status(503).json({ error: 'Telegram bot is not configured on this server' });
+  }
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+    user.telegramLinkCode = crypto.randomBytes(16).toString('hex');
+    user.telegramLinkExpiresAt = new Date(Date.now() + 10 * 60 * 1000);
+    await user.save();
+    return res.json({
+      code: user.telegramLinkCode,
+      expiresAt: user.telegramLinkExpiresAt,
+      botUsername: process.env.TELEGRAM_BOT_USERNAME || null
+    });
+  } catch (error) {
+    return next(error);
+  }
+}
+
+module.exports = { register, login, getProfile, createTelegramLink };

@@ -5,5 +5,8 @@ module.exports = (sequelize) => sequelize.define('User', {
   email: { type: DataTypes.STRING, allowNull: false, unique: true, validate: { isEmail: true } },
   passwordHash: { type: DataTypes.STRING, allowNull: false },
   failedLoginAttempts: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
-  lockUntil: { type: DataTypes.DATE, allowNull: true }
+  lockUntil: { type: DataTypes.DATE, allowNull: true },
+  telegramChatId: { type: DataTypes.STRING, allowNull: true, unique: true },
+  telegramLinkCode: { type: DataTypes.STRING(32), allowNull: true, unique: true },
+  telegramLinkExpiresAt: { type: DataTypes.DATE, allowNull: true }
 }, { tableName: 'Users' });

@@ -13,13 +13,16 @@ const tagsRouter = require('./routes/tags.routes');
 const authRouter = require('./routes/auth.routes');
 const profileRouter = require('./routes/profile.routes');
 const uploadsRouter = require('./routes/uploads.routes');
-const mongoEntriesRouter = require('./routes/mongo-entries.routes');
+const diariesRouter = require('./routes/diaries.routes');
+const activityRouter = require('./routes/activity.routes');
+const telegramRouter = require('./routes/telegram.routes');
 const { sequelize } = require('./models');
 const { ValidationError } = require('sequelize');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const { connectMongo, isMongoConnected } = require('./config/mongo');
 const createDiarySocket = require('./realtime/diary-socket');
+const { startTelegramBot } = require('./services/telegram-bot');
 
 const app = express();
 const port = process.env.PORT || 3000;
@@ -56,7 +59,9 @@ app.get('/health', (req, res) => {
 });
 
 app.use('/entries', entriesRouter);
-app.use('/mongo/entries', mongoEntriesRouter);
+app.use('/diaries', diariesRouter);
+app.use('/activity', activityRouter);
+app.use('/telegram', telegramRouter);
 app.use('/tags', tagsRouter);
 app.use('/auth', authRouter);
 app.use('/profile', profileRouter);
@@ -112,17 +117,44 @@ const httpServer = http.createServer(app);
 const io = createDiarySocket(httpServer, clientOrigins);
 app.set('io', io);
 
+function scheduleMongoReconnect() {
+  if (!process.env.MONGO_URI) return;
+  let reconnectPending = false;
+  const retryTimer = setInterval(async () => {
+    if (isMongoConnected() || reconnectPending) return;
+    reconnectPending = true;
+    try {
+      await connectMongo();
+    } catch (error) {
+      console.warn(`MongoDB is still unavailable: ${error.message}`);
+    } finally {
+      reconnectPending = false;
+    }
+  }, 30 * 1000);
+  retryTimer.unref();
+}
+
 async function startServer() {
   try {
     await sequelize.authenticate();
     console.log('Database connection established successfully.');
     if (process.env.MONGO_URI) {
-      await connectMongo();
+      try {
+        await connectMongo();
+      } catch (error) {
+        console.warn(`MongoDB is unavailable; activity and Telegram history logging is disabled: ${error.message}`);
+      }
     } else {
-      console.warn('MONGO_URI is not configured; MongoDB routes will return 503.');
+      console.warn('MONGO_URI is not configured; MongoDB logging is disabled.');
     }
+    scheduleMongoReconnect();
     httpServer.listen(port, () => {
       console.log(`Diary API server is running on port ${port}`);
+      try {
+        startTelegramBot(io);
+      } catch (error) {
+        console.error(`Unable to start Telegram bot: ${error.message}`);
+      }
     });
   } catch (error) {
     console.error('Unable to start the server:', error.message);

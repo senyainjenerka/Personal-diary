@@ -1,15 +1,41 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import useDebounce from '../hooks/useDebounce.js'
 import useEntries from '../hooks/useEntries.js'
-import { getErrorMessage } from '../api.js'
+import {
+  createDiary,
+  deleteDiary,
+  fetchDiaries,
+  fetchQuestion,
+  fetchTrash,
+  getErrorMessage,
+  permanentlyDeleteEntry,
+  restoreEntry,
+  toggleBookmark,
+  updateDiary,
+} from '../api.js'
 import useDiarySocket from '../hooks/useDiarySocket.js'
-import EntryForm from './EntryForm.jsx'
 import EntryItem from './EntryItem.jsx'
 import Filters from './Filters.jsx'
 import RandomEntryOverlay from './RandomEntryOverlay.jsx'
 import Stats from './Stats.jsx'
 import WritingCalendar from './WritingCalendar.jsx'
 import ConnectionStatus from './ConnectionStatus.jsx'
+import EntryFormDialog from './EntryFormDialog.jsx'
+import DayEntriesDialog from './DayEntriesDialog.jsx'
+import EntryHistoryDialog from './EntryHistoryDialog.jsx'
+import ActivityDialog from './ActivityDialog.jsx'
+import DigestDialog from './DigestDialog.jsx'
+import MindMap from './MindMap.jsx'
+import PrintableBook from './PrintableBook.jsx'
+
+function getToday() {
+  const date = new Date()
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function getCurrentMonth() {
+  return getToday().slice(0, 7)
+}
 
 function EntryManager() {
   const [editingId, setEditingId] = useState(null)
@@ -18,9 +44,27 @@ function EntryManager() {
   const [sortBy, setSortBy] = useState('date-desc')
   const [mood, setMood] = useState('')
   const [tag, setTag] = useState('')
-  const [selectedDate, setSelectedDate] = useState('')
+  const [statsMonth, setStatsMonth] = useState(getCurrentMonth)
+  const [statsDay, setStatsDay] = useState('')
+  const [activePage, setActivePage] = useState('entries')
+  const [activeView, setActiveView] = useState('all')
+  const [selectedDiaryId, setSelectedDiaryId] = useState('')
+  const [showArchived, setShowArchived] = useState(false)
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [showRandomEntry, setShowRandomEntry] = useState(false)
+  const [showActivity, setShowActivity] = useState(false)
+  const [showDigest, setShowDigest] = useState(false)
+  const [showEntryForm, setShowEntryForm] = useState(false)
+  const [historyEntryId, setHistoryEntryId] = useState(null)
   const [actionError, setActionError] = useState('')
+  const [diaries, setDiaries] = useState([])
+  const [archivedDiaries, setArchivedDiaries] = useState([])
+  const [trashEntries, setTrashEntries] = useState([])
+  const [trashLoading, setTrashLoading] = useState(true)
+  const [trashError, setTrashError] = useState('')
+  const [question, setQuestion] = useState(null)
+  const [questionPrompt, setQuestionPrompt] = useState('')
+  const [questionError, setQuestionError] = useState('')
   const debouncedSearch = useDebounce(search, 350)
 
   const filters = useMemo(() => ({
@@ -29,8 +73,12 @@ function EntryManager() {
     ...(sortBy ? { sort: sortBy } : {}),
     ...(mood ? { mood } : {}),
     ...(tag.trim() ? { tag: tag.trim() } : {}),
-    ...(selectedDate ? { date: selectedDate } : {}),
-  }), [debouncedSearch, mood, privacyFilter, selectedDate, sortBy, tag])
+    ...(activeView === 'today' ? { date: getToday() } : {}),
+    ...(activeView === 'bookmarks' ? { bookmarked: 'true' } : {}),
+    ...(activeView === 'files' ? { hasPhotos: 'true' } : {}),
+    ...(activeView === 'questionAnswers' ? { tag: 'вопрос-дня' } : {}),
+    ...(activeView === 'diary' && selectedDiaryId ? { diaryId: selectedDiaryId } : {}),
+  }), [activeView, debouncedSearch, mood, privacyFilter, selectedDiaryId, sortBy, tag])
 
   const {
     entries,
@@ -48,11 +96,70 @@ function EntryManager() {
     updateEntry,
     deleteEntry,
   } = useEntries(filters)
+
+  const reloadDiaries = useCallback(async () => {
+    const [active, archived] = await Promise.all([fetchDiaries(), fetchDiaries(true)])
+    setDiaries(active)
+    setArchivedDiaries(archived)
+  }, [])
+
+  const reloadTrash = useCallback(async () => {
+    setTrashLoading(true)
+    setTrashError('')
+    try {
+      setTrashEntries(await fetchTrash())
+    } catch (requestError) {
+      setTrashError(getErrorMessage(requestError))
+    } finally {
+      setTrashLoading(false)
+    }
+  }, [])
+
   const refreshDiary = useCallback(() => {
-    void Promise.all([reload(), refreshStats()])
-  }, [refreshStats, reload])
+    void Promise.all([reload(), refreshStats(statsMonth), reloadDiaries(), reloadTrash()])
+      .catch((requestError) => setActionError(getErrorMessage(requestError)))
+  }, [refreshStats, reload, reloadDiaries, reloadTrash, statsMonth])
   const socketState = useDiarySocket(refreshDiary)
   const editingEntry = entries.find((entry) => entry.id === editingId) ?? null
+  const selectedDiary = [...diaries, ...archivedDiaries].find((diary) => String(diary.id) === selectedDiaryId)
+
+  useEffect(() => {
+    void refreshStats(statsMonth)
+  }, [refreshStats, statsMonth])
+
+  useEffect(() => {
+    let isMounted = true
+    Promise.all([fetchDiaries(), fetchDiaries(true)])
+      .then(([active, archived]) => {
+        if (!isMounted) return
+        setDiaries(active)
+        setArchivedDiaries(archived)
+      })
+      .catch((requestError) => {
+        if (isMounted) setActionError(getErrorMessage(requestError))
+      })
+    fetchTrash()
+      .then((entries) => {
+        if (isMounted) setTrashEntries(entries)
+      })
+      .catch((requestError) => {
+        if (isMounted) setTrashError(getErrorMessage(requestError))
+      })
+      .finally(() => {
+        if (isMounted) setTrashLoading(false)
+      })
+    fetchQuestion()
+      .then((dailyQuestion) => {
+        if (isMounted) {
+          setQuestion(dailyQuestion)
+          setQuestionError('')
+        }
+      })
+      .catch((requestError) => {
+        if (isMounted) setQuestionError(getErrorMessage(requestError))
+      })
+    return () => { isMounted = false }
+  }, [])
 
   useEffect(() => {
     const previousTitle = document.title
@@ -62,146 +169,446 @@ function EntryManager() {
 
   const saveEntry = useCallback(async (entry) => {
     if (editingId === null) {
-      await addEntry(entry)
+      await addEntry(entry, statsMonth)
+      await refreshStats(statsMonth)
+      setQuestionPrompt('')
+      setShowEntryForm(false)
+      void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
       return
     }
-    await updateEntry(editingId, entry)
+    await updateEntry(editingId, entry, statsMonth)
+    await refreshStats(statsMonth)
     setEditingId(null)
-  }, [addEntry, editingId, updateEntry])
+    setShowEntryForm(false)
+    void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
+  }, [addEntry, editingId, refreshStats, reloadDiaries, statsMonth, updateEntry])
 
   const removeEntry = useCallback(async (id) => {
-    if (!window.confirm('Удалить эту запись? Это действие нельзя отменить.')) return
+    if (!window.confirm('Переместить запись в корзину? Её можно будет восстановить.')) return
     setActionError('')
     try {
-      await deleteEntry(id)
+      await deleteEntry(id, statsMonth)
+      await refreshStats(statsMonth)
       setEditingId((previousId) => (previousId === id ? null : previousId))
+      void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
+      void reloadTrash()
     } catch (requestError) {
       setActionError(getErrorMessage(requestError))
     }
-  }, [deleteEntry])
+  }, [deleteEntry, refreshStats, reloadDiaries, reloadTrash, statsMonth])
+
+  const selectView = useCallback((view) => {
+    setActivePage('entries')
+    setActiveView(view)
+    if (view === 'trash') void reloadTrash()
+    setSelectedDiaryId('')
+    setEditingId(null)
+    setShowEntryForm(false)
+  }, [reloadTrash])
+
+  const selectDiary = useCallback((diary) => {
+    setActivePage('entries')
+    setActiveView('diary')
+    setSelectedDiaryId(String(diary.id))
+    setEditingId(null)
+    setShowEntryForm(false)
+  }, [])
+
+  async function handleToggleBookmark(id) {
+    setActionError('')
+    try {
+      await toggleBookmark(id)
+      await Promise.all([reload(), refreshStats(statsMonth)])
+    } catch (requestError) {
+      setActionError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handleCreateDiary() {
+    const name = window.prompt('Название нового дневника')
+    if (!name?.trim()) return
+    setActionError('')
+    try {
+      await createDiary({ name: name.trim() })
+      await reloadDiaries()
+    } catch (requestError) {
+      setActionError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handleRenameDiary(diary) {
+    const name = window.prompt('Новое название дневника', diary.name)
+    if (!name?.trim() || name.trim() === diary.name) return
+    setActionError('')
+    try {
+      await updateDiary(diary.id, { name: name.trim() })
+      await reloadDiaries()
+    } catch (requestError) {
+      setActionError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handleArchiveDiary(diary) {
+    setActionError('')
+    try {
+      await updateDiary(diary.id, { isArchived: !diary.isArchived })
+      await reloadDiaries()
+      if (!diary.isArchived && selectedDiaryId === String(diary.id)) selectView('all')
+    } catch (requestError) {
+      setActionError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handleDeleteDiary(diary) {
+    const confirmed = window.confirm(
+      `Удалить дневник «${diary.name}»? Записи сохранятся, но останутся без дневника.`,
+    )
+    if (!confirmed) return
+
+    setActionError('')
+    try {
+      await deleteDiary(diary.id)
+      await reloadDiaries()
+      if (selectedDiaryId === String(diary.id)) selectView('all')
+    } catch (requestError) {
+      setActionError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handleRestoreEntry(id) {
+    setActionError('')
+    try {
+      await restoreEntry(id)
+      await Promise.all([reloadTrash(), reload(), refreshStats(statsMonth)])
+      void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
+    } catch (requestError) {
+      setTrashError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handlePermanentDelete(id) {
+    if (!window.confirm('Удалить запись окончательно? Это действие нельзя отменить.')) return
+    try {
+      await permanentlyDeleteEntry(id)
+      await reloadTrash()
+    } catch (requestError) {
+      setTrashError(getErrorMessage(requestError))
+    }
+  }
+
+  async function handleRevisionRestored() {
+    setHistoryEntryId(null)
+    await Promise.all([reload(), refreshStats(statsMonth)])
+  }
 
   const startEdit = useCallback((id) => {
     setEditingId(id)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    setQuestionPrompt('')
+    setShowEntryForm(true)
   }, [])
 
-  const cancelEdit = useCallback(() => setEditingId(null), [])
+  const startCreate = useCallback((prompt = '') => {
+    setEditingId(null)
+    setQuestionPrompt(prompt)
+    setShowEntryForm(true)
+  }, [])
+
+  const closeEntryForm = useCallback(() => {
+    setEditingId(null)
+    setQuestionPrompt('')
+    setShowEntryForm(false)
+  }, [])
 
   const activeFilters = [
     search.trim() && ['Поиск', search, () => setSearch('')],
     privacyFilter && [privacyFilter === 'private' ? 'Личные' : 'Публичные', '', () => setPrivacyFilter('')],
     mood && ['Настроение', mood, () => setMood('')],
     tag.trim() && ['Тег', tag, () => setTag('')],
-    selectedDate && ['Дата', selectedDate, () => setSelectedDate('')],
   ].filter(Boolean)
 
-  return (
-    <div className="diary-layout">
-      <aside className="diary-sidebar" aria-label="Запись и инструменты дневника">
-        <section className="form-section" aria-labelledby="form-heading">
-          <div className="section-heading">
-            <h2 id="form-heading">{editingEntry ? 'Правка страницы' : 'Новая страница'}</h2>
-          </div>
-          <EntryForm
-            key={editingId ?? 'new'}
-            entry={editingEntry}
-            onSave={saveEntry}
-            onCancel={cancelEdit}
-          />
-        </section>
-        <Filters
-          search={search}
-          onSearchChange={setSearch}
-          privacyFilter={privacyFilter || 'all'}
-          onPrivacyFilterChange={(value) => setPrivacyFilter(value === 'all' ? '' : value)}
-          sortBy={sortBy}
-          onSortChange={setSortBy}
-          mood={mood}
-          onMoodChange={setMood}
-          tag={tag}
-          onTagChange={setTag}
-        />
-        {activeFilters.length > 0 && (
-          <div className="filter-chips" aria-label="Активные фильтры">
-            {activeFilters.map(([label, value, clear]) => (
-              <button className="chip" type="button" onClick={clear} key={label}>
-                {label}{value ? `: ${value}` : ''} ×
-              </button>
-            ))}
-          </div>
-        )}
-        {stats && <Stats stats={stats} />}
-        {statsError && <p className="form-error" role="status">{statsError}</p>}
-        <WritingCalendar
-          data={stats?.calendar}
-          selectedDate={selectedDate}
-          onSelectDate={setSelectedDate}
-        />
-      </aside>
+  const heading = activeView === 'trash'
+    ? 'Корзина'
+    : activeView === 'diary'
+      ? selectedDiary?.name || 'Дневник'
+      : activeView === 'bookmarks'
+        ? 'Закладки'
+        : activeView === 'files'
+          ? 'Файлы'
+          : activeView === 'today'
+            ? 'Сегодня'
+              : activeView === 'questionAnswers'
+                ? 'Ответы на вопросы дня'
+                : 'Записи'
 
-      <section className="diary-main" aria-labelledby="entries-heading">
-        <ConnectionStatus {...socketState} />
-        <div className="list-heading">
-          <h2 id="entries-heading">Записи</h2>
-          <div className="list-tools">
-            <span className="counter-line">
-              Показано <strong>{entries.length}</strong> из <strong>{total}</strong>
-            </span>
-            <button className="button button-secondary random-entry-button" type="button" onClick={() => setShowRandomEntry(true)}>
-              Страница наугад
+  return (
+    <>
+      <nav className="workspace-tabs" aria-label="Страницы дневника">
+          <button
+            className={`button button-secondary${activePage === 'entries' ? ' workspace-tab-active' : ''}`}
+            type="button"
+            aria-current={activePage === 'entries' ? 'page' : undefined}
+            onClick={() => setActivePage('entries')}
+          >
+            Записи
+          </button>
+          <button
+            className={`button button-secondary${activePage === 'insights' ? ' workspace-tab-active' : ''}`}
+            type="button"
+            aria-current={activePage === 'insights' ? 'page' : undefined}
+            onClick={() => setActivePage('insights')}
+          >
+            Статистика и PDF
+          </button>
+          <button
+            className={`button button-secondary${activePage === 'mindMap' ? ' workspace-tab-active' : ''}`}
+            type="button"
+            aria-current={activePage === 'mindMap' ? 'page' : undefined}
+            onClick={() => setActivePage('mindMap')}
+          >
+            Карта мыслей
+          </button>
+      </nav>
+
+      {activePage === 'mindMap' ? (
+          <section className="insights-page" aria-labelledby="mind-map-heading">
+            <div className="insights-heading">
+              <div>
+                <h2 id="mind-map-heading">Карта мыслей</h2>
+                <p>Связи между дневниками, тегами, местами и записями.</p>
+              </div>
+            </div>
+            <MindMap />
+          </section>
+      ) : activePage === 'insights' ? (
+          <section className="insights-page" aria-labelledby="insights-heading">
+            <div className="insights-heading">
+              <div>
+                <h2 id="insights-heading">Статистика и книга воспоминаний</h2>
+                <p>Посмотри на свои записи и подготовь печатную книгу.</p>
+              </div>
+              <div className="insights-actions">
+                <button className="button button-secondary" type="button" onClick={() => setShowDigest(true)}>Итоги недели</button>
+                <button className="button button-secondary" type="button" onClick={() => setShowActivity(true)}>История активности</button>
+              </div>
+            </div>
+            {statsError && <p className="form-error" role="status">{statsError}</p>}
+            <div className="insights-grid">
+              {stats ? <Stats stats={stats} /> : <p className="loading-state" role="status">Загружаю статистику…</p>}
+              <WritingCalendar
+                data={stats?.calendar}
+                month={statsMonth}
+                onMonthChange={setStatsMonth}
+                onSelectDate={setStatsDay}
+              />
+            </div>
+            <PrintableBook diaries={diaries} />
+          </section>
+      ) : (
+      <div className="diary-layout">
+        <aside className={`diary-sidebar${mobileNavOpen ? ' mobile-open' : ''}`} aria-label="Навигация и инструменты дневника">
+          <button
+            className="sidebar-toggle"
+            type="button"
+            aria-expanded={mobileNavOpen}
+            onClick={() => setMobileNavOpen((open) => !open)}
+          >
+            {mobileNavOpen ? 'Свернуть меню' : 'Открыть меню'}
+          </button>
+          <nav className="diary-navigation" aria-label="Разделы дневника">
+            <h2>Быстрый доступ</h2>
+            <button type="button" className={activeView === 'today' ? 'navigation-active' : ''} onClick={() => selectView('today')}>
+              Сегодня <span>{stats?.today ?? 0}</span>
             </button>
-          </div>
-        </div>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {actionError && <p className="form-error" role="alert">{actionError}</p>}
-        {isRefreshing && <p className="refreshing-state" role="status">Обновляю список…</p>}
-        {isLoading ? (
-          <div className="loading-state" role="status">Загружаю записи…</div>
-        ) : entries.length === 0 ? (
-          <div className="empty-state">
-            <strong>
-              {error
-                ? 'Не удалось загрузить записи.'
-                : total === 0 && activeFilters.length === 0
-                  ? 'Страницы пока чистые.'
-                  : 'Записей не найдено.'}
-            </strong>
-            {error ? (
-              <button className="text-button" type="button" onClick={reload}>Попробовать ещё раз</button>
-            ) : total === 0 && activeFilters.length === 0 ? (
-              ' Добавьте первую запись в форму.'
-            ) : (
-              ' Попробуйте изменить фильтры.'
+            <button type="button" className={activeView === 'all' ? 'navigation-active' : ''} onClick={() => selectView('all')}>
+              Все записи <span>{stats?.total ?? 0}</span>
+            </button>
+            <button type="button" className={activeView === 'bookmarks' ? 'navigation-active' : ''} onClick={() => selectView('bookmarks')}>
+              Закладки <span>{stats?.bookmarked ?? 0}</span>
+            </button>
+            <button type="button" className={activeView === 'files' ? 'navigation-active' : ''} onClick={() => selectView('files')}>
+              Файлы <span>{stats?.withPhotos ?? 0}</span>
+            </button>
+            <button type="button" className={activeView === 'questionAnswers' ? 'navigation-active' : ''} onClick={() => selectView('questionAnswers')}>
+              Ответы на вопросы дня <span>{stats?.questionAnswers ?? 0}</span>
+            </button>
+            <div className="diary-navigation-heading">
+              <h2>Дневники</h2>
+              <button className="text-button" type="button" onClick={handleCreateDiary}>+ Добавить</button>
+            </div>
+            <ul className="diary-navigation-list">
+              {diaries.map((diary) => (
+                <li key={diary.id}>
+                  <button
+                    className={activeView === 'diary' && selectedDiaryId === String(diary.id) ? 'navigation-active' : ''}
+                    type="button"
+                    onClick={() => selectDiary(diary)}
+                  >
+                    {diary.icon} {diary.name} <span>{diary.entryCount}</span>
+                  </button>
+                  <div className="diary-navigation-actions">
+                    <button className="diary-edit-button" type="button" onClick={() => handleRenameDiary(diary)} aria-label={`Переименовать ${diary.name}`}>✎</button>
+                    <button className="diary-edit-button diary-delete-button" type="button" onClick={() => handleDeleteDiary(diary)} aria-label={`Удалить ${diary.name}`}>×</button>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <button type="button" onClick={() => setShowArchived((show) => !show)}>
+              Архив <span>{archivedDiaries.length}</span>
+            </button>
+            {showArchived && (
+              <ul className="diary-navigation-list archived-list">
+                {archivedDiaries.map((diary) => (
+                  <li key={diary.id}>
+                    <button type="button" onClick={() => selectDiary(diary)}>
+                      {diary.icon} {diary.name} <span>{diary.entryCount}</span>
+                    </button>
+                    <div className="diary-navigation-actions">
+                      <button className="diary-edit-button" type="button" onClick={() => handleArchiveDiary(diary)} aria-label={`Вернуть ${diary.name} из архива`}>↩</button>
+                      <button className="diary-edit-button diary-delete-button" type="button" onClick={() => handleDeleteDiary(diary)} aria-label={`Удалить ${diary.name}`}>×</button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
             )}
-          </div>
-        ) : (
-          <>
-            <div className="entry-list">
-              {entries.map((entry) => (
-                <EntryItem
-                  key={entry.id}
-                  entry={entry}
-                  search={search}
-                  onEdit={startEdit}
-                  onDelete={removeEntry}
-                />
+            <button type="button" className={activeView === 'trash' ? 'navigation-active' : ''} onClick={() => selectView('trash')}>
+              Корзина <span>{trashEntries.length}</span>
+            </button>
+          </nav>
+
+          {(question?.question || questionError) && (
+            <section className="question-card" aria-label="Вопрос дня">
+              <p className="section-kicker">Вопрос дня</p>
+              {question?.question && <p>{question.question}</p>}
+              {questionError && <p className="form-error" role="status">{questionError}</p>}
+              {question?.question && (
+                <button className="button button-secondary" type="button" onClick={() => startCreate(question.question)}>
+                  Ответить
+                </button>
+              )}
+            </section>
+          )}
+          <Filters
+            search={search}
+            onSearchChange={setSearch}
+            privacyFilter={privacyFilter || 'all'}
+            onPrivacyFilterChange={(value) => setPrivacyFilter(value === 'all' ? '' : value)}
+            sortBy={sortBy}
+            onSortChange={setSortBy}
+            mood={mood}
+            onMoodChange={setMood}
+            tag={tag}
+            onTagChange={setTag}
+          />
+          {activeFilters.length > 0 && (
+            <div className="filter-chips" aria-label="Активные фильтры">
+              {activeFilters.map(([label, value, clear]) => (
+                <button className="chip" type="button" onClick={clear} key={label}>
+                  {label}{value ? `: ${value}` : ''} ×
+                </button>
               ))}
             </div>
-            {entries.length < total && (
-              <button
-                className="button button-secondary load-more-button"
-                type="button"
-                onClick={loadMore}
-                disabled={isLoadingMore}
-              >
-                {isLoadingMore ? 'Загружаю…' : 'Загрузить ещё'}
+          )}
+        </aside>
+
+        <section className="diary-main" aria-labelledby="entries-heading">
+          <ConnectionStatus {...socketState} />
+          <div className="list-heading">
+            <h2 id="entries-heading">{heading}</h2>
+            <div className="list-tools">
+              {activeView !== 'trash' && <span className="counter-line">Показано <strong>{entries.length}</strong> из <strong>{total}</strong></span>}
+              <button className="button button-secondary" type="button" onClick={() => startCreate()}>Новая запись</button>
+              <button className="button button-secondary" type="button" onClick={() => setShowRandomEntry(true)}>
+                Страница наугад
               </button>
-            )}
-          </>
-        )}
-      </section>
+            </div>
+          </div>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {actionError && <p className="form-error" role="alert">{actionError}</p>}
+          {activeView === 'trash' ? (
+            <>
+              {trashError && <p className="form-error" role="alert">{trashError}</p>}
+              {trashLoading ? <p className="loading-state" role="status">Загружаю корзину…</p> : trashEntries.length === 0 ? (
+                <p className="empty-state">Корзина пуста.</p>
+              ) : (
+                <div className="entry-list">
+                  {trashEntries.map((entry) => (
+                    <article className="entry-sheet" key={entry.id}>
+                      <div className="entry-body">
+                        <time dateTime={entry.deletedAt}>Удалено {new Date(entry.deletedAt).toLocaleDateString('ru-RU')}</time>
+                        <h3>{entry.title}</h3>
+                        <p className="entry-content">{entry.content}</p>
+                        <div className="entry-actions">
+                          <button className="text-button" type="button" onClick={() => handleRestoreEntry(entry.id)}>Восстановить</button>
+                          <button className="text-button delete-button" type="button" onClick={() => handlePermanentDelete(entry.id)}>Удалить навсегда</button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
+          ) : isLoading ? (
+            <div className="loading-state" role="status">Загружаю записи…</div>
+          ) : entries.length === 0 ? (
+            <div className="empty-state">
+              <strong>{error ? 'Не удалось загрузить записи.' : total === 0 && activeFilters.length === 0 && activeView === 'all' ? 'Страницы пока чистые.' : 'Записей не найдено.'}</strong>
+              {error ? (
+                <button className="text-button" type="button" onClick={reload}>Попробовать ещё раз</button>
+              ) : total === 0 && activeFilters.length === 0 && activeView === 'all' ? (
+                ' Добавьте первую запись в форму.'
+              ) : (
+                ' Попробуйте изменить фильтры.'
+              )}
+            </div>
+          ) : (
+            <>
+              {isRefreshing && <p className="refreshing-state" role="status">Обновляю список…</p>}
+              <div className="entry-list">
+                {entries.map((entry) => (
+                  <EntryItem
+                    key={entry.id}
+                    entry={entry}
+                    search={search}
+                    onEdit={startEdit}
+                    onDelete={removeEntry}
+                    onToggleBookmark={handleToggleBookmark}
+                    onHistory={setHistoryEntryId}
+                  />
+                ))}
+              </div>
+              {entries.length < total && (
+                <button className="button button-secondary load-more-button" type="button" onClick={loadMore} disabled={isLoadingMore}>
+                  {isLoadingMore ? 'Загружаю…' : 'Загрузить ещё'}
+                </button>
+              )}
+            </>
+          )}
+        </section>
+      </div>
+      )}
+      {showEntryForm && (
+        <EntryFormDialog
+          title={editingEntry ? 'Редактировать запись' : questionPrompt ? 'Ответ на вопрос дня' : 'Новая запись'}
+          entry={editingEntry}
+          diaries={editingEntry?.diary?.isArchived ? [...diaries, editingEntry.diary] : diaries}
+          prompt={questionPrompt}
+          initialTags={questionPrompt ? 'вопрос-дня' : ''}
+          onSave={saveEntry}
+          onClose={closeEntryForm}
+        />
+      )}
+      {statsDay && <DayEntriesDialog date={statsDay} onClose={() => setStatsDay('')} />}
       {showRandomEntry && <RandomEntryOverlay onClose={() => setShowRandomEntry(false)} />}
-    </div>
+      {showActivity && <ActivityDialog onClose={() => setShowActivity(false)} />}
+      {showDigest && <DigestDialog onClose={() => setShowDigest(false)} />}
+      {historyEntryId !== null && (
+        <EntryHistoryDialog
+          entryId={historyEntryId}
+          onClose={() => setHistoryEntryId(null)}
+          onRestored={handleRevisionRestored}
+        />
+      )}
+    </>
   )
 }
 

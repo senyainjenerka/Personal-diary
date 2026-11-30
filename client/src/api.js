@@ -51,16 +51,19 @@ function toServer(data) {
   if (payload.tags) payload.tags = payload.tags.filter((tag) => tag.trim() !== '')
   if (payload.photos) payload.photos = payload.photos.filter((photo) => photo.trim() !== '')
   Object.keys(payload).forEach((key) => {
-    if (payload[key] === null) delete payload[key]
+    if (payload[key] === null && key !== 'diaryId') delete payload[key]
   })
   return payload
 }
 
 export function getErrorMessage(error) {
   if (!error.response) {
-    if (error.code === 'ERR_NETWORK') return 'Сервер не отвечает. Проверьте, что он запущен.'
     if (error.code === 'ECONNABORTED') return 'Истекло время ожидания ответа сервера.'
-    return 'Неизвестная сетевая ошибка.'
+    if (error.code === 'ERR_CANCELED' || error.name === 'CanceledError') return 'Запрос отменён.'
+    if (error.code === 'ERR_NETWORK' || error.request || /network|fetch/i.test(error.message || '')) {
+      return 'Не удалось связаться с сервером. Проверьте, что backend запущен и доступен.'
+    }
+    return error.message || 'Не удалось получить ответ от сервера.'
   }
 
   const { status, data } = error.response
@@ -81,7 +84,7 @@ export function getErrorMessage(error) {
     }
     return 'Вход временно заблокирован.'
   }
-  if (status >= 500) return 'Ошибка сервера. Попробуйте позже.'
+  if (status >= 500) return message || 'Ошибка сервера. Попробуйте позже.'
   return message || 'Произошла неизвестная ошибка.'
 }
 
@@ -101,6 +104,15 @@ export async function withRetry(operation, { retries = 3, baseDelay = 500 } = {}
 export const register = (email, password) => api.post('/auth/register', { email, password })
 export const login = (email, password) => api.post('/auth/login', { email, password })
 export const fetchProfile = () => api.get('/profile')
+export const requestTelegramLink = () => api.post('/profile/telegram/link').then((response) => response.data)
+export const fetchQuestion = () => api.get('/telegram/question').then((response) => response.data)
+export const fetchDiaries = (archived = false) => api.get('/diaries', {
+  params: archived ? { archived: 'true' } : {},
+}).then((response) => response.data)
+export const createDiary = (data) => api.post('/diaries', data).then((response) => response.data)
+export const updateDiary = (id, data) => api.patch(`/diaries/${id}`, data).then((response) => response.data)
+export const deleteDiary = (id) => api.delete(`/diaries/${id}`)
+export const fetchActivity = () => api.get('/activity').then((response) => response.data)
 
 export function fetchEntries(params, signal) {
   return withRetry(() => api.get('/entries', { params, signal })).then((response) => ({
@@ -109,10 +121,21 @@ export function fetchEntries(params, signal) {
   }))
 }
 
-export const fetchStats = () => api.get('/entries/stats').then((response) => response.data)
+export const fetchStats = (date, month) => api.get('/entries/stats', {
+  params: { ...(date ? { date } : {}), ...(month ? { month } : {}) },
+}).then((response) => response.data)
 export const createEntry = (data) => api.post('/entries', toServer(data)).then((response) => toClient(response.data))
 export const updateEntry = (id, data) => api.put(`/entries/${id}`, toServer(data)).then((response) => toClient(response.data))
 export const deleteEntry = (id) => api.delete(`/entries/${id}`)
+export const fetchTrash = () => api.get('/entries/trash').then((response) => response.data.map(toClient))
+export const restoreEntry = (id) => api.post(`/entries/${id}/restore`).then((response) => toClient(response.data))
+export const permanentlyDeleteEntry = (id) => api.delete(`/entries/${id}/force`)
+export const toggleBookmark = (id) => api.patch(`/entries/${id}/bookmark`).then((response) => toClient(response.data))
+export const fetchRevisions = (id) => api.get(`/entries/${id}/revisions`).then((response) => response.data)
+export const restoreRevision = (id, revisionId) => api.post(`/entries/${id}/revisions/${revisionId}/restore`).then((response) => toClient(response.data))
+export const fetchMindMap = () => api.get('/entries/map').then((response) => response.data)
+export const fetchDigest = (period = 'week') => api.get('/entries/digest', { params: { period } }).then((response) => response.data)
+export const fetchExportEntries = (params) => api.get('/entries/export', { params }).then((response) => response.data.map(toClient))
 export const getRandomEntry = (excludeId, signal) => api.get('/entries/random', {
   params: excludeId ? { exclude: excludeId } : {},
   signal,

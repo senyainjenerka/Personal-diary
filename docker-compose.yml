@@ -13,7 +13,8 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-diary}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-diary}
       MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/diary}
       JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-value}
-      DEMO_USER_PASSWORD: ${DEMO_USER_PASSWORD:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost,http://127.0.0.1}
     ports:
       - "3000:3000"
@@ -23,7 +24,7 @@ services:
       postgres:
         condition: service_healthy
       mongo:
-        condition: service_healthy
+        condition: service_started
     healthcheck:
       test:
         - CMD
