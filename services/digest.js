@@ -1,8 +1,9 @@
 const { Op } = require('sequelize');
 const { Entry } = require('../models');
+const { getEntryDateBounds } = require('./entry-date');
 
 function getPeriodRange(period, now = new Date()) {
-  const end = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const end = new Date(`${getEntryDateBounds(now).max}T00:00:00.000Z`);
   const start = new Date(end);
   if (period === 'week') {
     const daysSinceMonday = (end.getUTCDay() + 6) % 7;
@@ -20,14 +21,26 @@ function summarizeEntries(entries, period, range) {
   const diaryCounts = new Map();
   const tagCounts = new Map();
   const moods = {};
+  const entriesByDate = new Map();
   for (const entry of entries) {
     if (entry.diary) diaryCounts.set(entry.diary.name, (diaryCounts.get(entry.diary.name) || 0) + 1);
     for (const tag of entry.tags) tagCounts.set(tag.name, (tagCounts.get(tag.name) || 0) + 1);
     if (entry.mood) moods[entry.mood] = (moods[entry.mood] || 0) + 1;
+    const date = String(entry.date).slice(0, 10);
+    entriesByDate.set(date, (entriesByDate.get(date) || 0) + 1);
   }
 
   const topDiaries = [...diaryCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
-  const topTags = [...tagCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 5);
+  const allTags = [...tagCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const topTags = allTags.slice(0, 5);
+  const dailyCounts = [];
+  const dateCursor = new Date(`${range.from}T00:00:00.000Z`);
+  const dateEnd = new Date(`${range.to}T00:00:00.000Z`);
+  while (dateCursor <= dateEnd) {
+    const date = dateCursor.toISOString().slice(0, 10);
+    dailyCounts.push({ date, count: entriesByDate.get(date) || 0 });
+    dateCursor.setUTCDate(dateCursor.getUTCDate() + 1);
+  }
   const periodName = period === 'week' ? 'неделю' : 'месяц';
   const mostUsedDiary = topDiaries[0]?.name;
   const summary = entries.length === 0
@@ -41,7 +54,9 @@ function summarizeEntries(entries, period, range) {
     count: entries.length,
     diaries: topDiaries,
     tags: topTags,
+    tagCount: allTags.length,
     moods,
+    dailyCounts,
     summary
   };
 }

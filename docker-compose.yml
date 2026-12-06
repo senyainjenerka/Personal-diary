@@ -10,6 +10,7 @@ services:
     environment:
       NODE_ENV: development
       PORT: 3000
+      DIARY_TIME_ZONE: ${DIARY_TIME_ZONE:-Europe/Moscow}
       DATABASE_URL: postgresql://${POSTGRES_USER:-diary}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-diary}
       MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/diary}
       JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-value}

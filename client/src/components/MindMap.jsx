@@ -1,120 +1,234 @@
 import { useEffect, useMemo, useState } from 'react'
 import { fetchMindMap, getErrorMessage } from '../api.js'
 
-const width = 800
-const height = 560
+const width = 1220
+const columnDefinitions = [
+  { type: 'diary', title: 'Дневники', x: 310 },
+  { type: 'tag', title: 'Теги', x: 555 },
+  { type: 'place', title: 'Места', x: 800 },
+]
 
-function circlePoints(count, radius) {
-  return Array.from({ length: count }, (_, index) => {
-    const angle = (2 * Math.PI * index) / Math.max(count, 1) - Math.PI / 2
-    return {
-      x: width / 2 + Math.cos(angle) * radius,
-      y: height / 2 + Math.sin(angle) * radius,
-    }
-  })
+function distributeNodes(nodes, x, height, kind) {
+  const top = 88
+  const bottom = height - 70
+  const step = nodes.length > 1 ? (bottom - top) / (nodes.length - 1) : 0
+  return nodes.map((node, index) => ({
+    ...node,
+    kind,
+    x,
+    y: nodes.length === 1 ? height / 2 : top + index * step,
+  }))
 }
 
 function MindMap() {
   const [entries, setEntries] = useState([])
   const [selectedId, setSelectedId] = useState('')
   const [error, setError] = useState('')
+  const [isLoading, setIsLoading] = useState(true)
 
   useEffect(() => {
-    fetchMindMap().then(setEntries).catch((requestError) => setError(getErrorMessage(requestError)))
+    let isCurrent = true
+    fetchMindMap()
+      .then((result) => {
+        if (isCurrent) setEntries(result)
+      })
+      .catch((requestError) => {
+        if (isCurrent) setError(getErrorMessage(requestError))
+      })
+      .finally(() => {
+        if (isCurrent) setIsLoading(false)
+      })
+    return () => { isCurrent = false }
   }, [])
 
   const graph = useMemo(() => {
     const related = new Map()
     for (const entry of entries) {
-      const keys = []
-      if (entry.diary) keys.push([`diary:${entry.diary.id}`, `${entry.diary.icon} ${entry.diary.name}`, 'diary'])
-      for (const tag of entry.tags) keys.push([`tag:${tag.id}`, `#${tag.name}`, 'tag'])
-      if (entry.location) keys.push([`place:${entry.location}`, entry.location, 'place'])
-      for (const [id, label, type] of keys) {
+      const links = []
+      if (entry.diary) links.push([`diary:${entry.diary.id}`, `${entry.diary.icon} ${entry.diary.name}`, 'diary'])
+      for (const tag of entry.tags) links.push([`tag:${tag.id}`, `#${tag.name}`, 'tag'])
+      if (entry.location) links.push([`place:${entry.location}`, entry.location, 'place'])
+      for (const [id, label, type] of links) {
         if (!related.has(id)) related.set(id, { id, label, type, entryIds: [] })
         related.get(id).entryIds.push(entry.id)
       }
     }
-    const metadata = [...related.values()]
-    const entryPoints = circlePoints(entries.length, 235)
-    const metadataPoints = circlePoints(metadata.length, 125)
-    return {
-      metadata: metadata.map((node, index) => ({ ...node, ...metadataPoints[index] })),
-      entries: entries.map((entry, index) => ({ ...entry, ...entryPoints[index], nodeId: `entry:${entry.id}` })),
-    }
+
+    const groups = columnDefinitions.map((definition) => ({
+      ...definition,
+      nodes: [...related.values()].filter((node) => node.type === definition.type),
+    }))
+    const rowCount = Math.max(entries.length, ...groups.map((group) => group.nodes.length), 1)
+    const height = Math.max(460, rowCount * 76 + 120)
+    const positionedGroups = groups.map((group, index) => ({
+      ...group,
+      hub: { x: 175, y: height * ((index + 1) / (groups.length + 1)) },
+      nodes: distributeNodes(group.nodes, group.x, height, 'metadata'),
+    }))
+    const positionedEntries = distributeNodes(entries, 1080, height, 'entry').map((entry) => ({
+      ...entry,
+      id: `entry:${entry.id}`,
+      entryIds: [entry.id],
+    }))
+
+    return { height, groups: positionedGroups, entries: positionedEntries }
   }, [entries])
 
-  const selectedNode = [...graph.metadata, ...graph.entries].find((node) =>
-    node.id === selectedId || node.nodeId === selectedId)
+  const allNodes = [...graph.groups.flatMap((group) => group.nodes), ...graph.entries]
+  const entryNodesById = new Map(graph.entries.map((entry) => [entry.entryIds[0], entry]))
+  const selectedNode = allNodes.find((node) => node.id === selectedId)
   const relatedEntries = selectedNode
-    ? selectedNode.entryIds
-      ? entries.filter((entry) => selectedNode.entryIds.includes(entry.id))
-      : entries.filter((entry) => entry.id === selectedNode.id)
+    ? entries.filter((entry) => selectedNode.entryIds.includes(entry.id))
     : []
   const highlightedIds = new Set(relatedEntries.map((entry) => entry.id))
 
+  function selectNode(id) {
+    setSelectedId((previousId) => previousId === id ? '' : id)
+  }
+
+  function handleNodeKeyDown(event, id) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      selectNode(id)
+    }
+  }
+
+  if (isLoading) return <p className="loading-state" role="status">Собираю связи…</p>
   if (error) return <p className="form-error" role="alert">{error}</p>
-  if (!entries.length) return <p className="empty-state">Добавьте записи, чтобы увидеть связи.</p>
+  if (!entries.length) return <p className="empty-state">Добавьте записи, чтобы увидеть карту связей.</p>
 
   return (
-    <div className="mind-map">
-      <svg viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Граф связей дневника">
-        {graph.entries.flatMap((entry) => {
-          const targets = graph.metadata.filter((node) => node.entryIds.includes(entry.id))
-          return targets.map((target) => (
+    <div className="mind-map-shell">
+      <div className="mind-map-toolbar">
+        <div>
+          <span className="digest-eyebrow">ТВОИ ИСТОРИИ И ИХ СВЯЗИ</span>
+          <p>Выбери узел, чтобы увидеть связанные записи. Карта прокручивается по горизонтали.</p>
+        </div>
+        <div className="mind-map-legend" aria-label="Обозначения">
+          {columnDefinitions.map((column) => <span className={`legend-${column.type}`} key={column.type}>{column.title}</span>)}
+          <span className="legend-entry">Записи</span>
+        </div>
+      </div>
+      <div className="mind-map-viewport">
+        <svg
+          className="mind-map-svg"
+          viewBox={`0 0 ${width} ${graph.height}`}
+          role="group"
+          aria-label="Карта связей дневника"
+        >
+          <defs>
+            <linearGradient id="mind-map-background" x1="0" x2="1" y1="0" y2="1">
+              <stop offset="0%" stopColor="#fbfcf8" />
+              <stop offset="100%" stopColor="#f3f6ef" />
+            </linearGradient>
+            <filter id="mind-map-shadow" x="-20%" y="-30%" width="140%" height="160%">
+              <feDropShadow dx="0" dy="3" stdDeviation="3" floodColor="#294735" floodOpacity=".12" />
+            </filter>
+          </defs>
+          <rect x="0" y="0" width={width} height={graph.height} rx="22" fill="url(#mind-map-background)" />
+          {columnDefinitions.map((column) => (
+            <text className="mind-map-column-title" key={column.type} x={column.x} y="40">{column.title}</text>
+          ))}
+          <text className="mind-map-column-title" x="1080" y="40">Истории</text>
+
+          {graph.groups.map((group) => (
             <line
-              key={`${entry.id}-${target.id}`}
-              x1={entry.x}
-              y1={entry.y}
-              x2={target.x}
-              y2={target.y}
-              className={highlightedIds.has(entry.id) ? 'mind-map-line is-highlighted' : 'mind-map-line'}
+              className="mind-map-root-line"
+              key={`root-${group.type}`}
+              x1="111"
+              y1={graph.height / 2}
+              x2={group.hub.x}
+              y2={group.hub.y}
             />
-          ))
-        })}
-        {graph.metadata.map((node) => (
-          <g
-            className={`mind-map-node mind-map-${node.type}${selectedId === node.id ? ' is-selected' : ''}`}
-            key={node.id}
-            role="button"
-            tabIndex="0"
-            onClick={() => setSelectedId(node.id)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') setSelectedId(node.id)
-            }}
-          >
-            <circle cx={node.x} cy={node.y} r="23" />
-            <text x={node.x} y={node.y + 39}>{node.label.slice(0, 20)}</text>
-            <title>{node.label}</title>
+          ))}
+          {graph.groups.flatMap((group) => group.nodes.map((node) => (
+            <line
+              className={`mind-map-branch-line mind-map-link-${node.type}${highlightedIds.size && node.entryIds.some((id) => highlightedIds.has(id)) ? ' is-highlighted' : ''}`}
+              key={`branch-${node.id}`}
+              x1={group.hub.x + 14}
+              y1={group.hub.y}
+              x2={node.x - 92}
+              y2={node.y}
+            />
+          )))}
+          {graph.groups.flatMap((group) => group.nodes.flatMap((node) =>
+            node.entryIds.map((entryId) => {
+              const entry = entryNodesById.get(entryId)
+              if (!entry) return null
+              const isHighlighted = highlightedIds.has(entryId)
+              return (
+                <line
+                  className={`mind-map-entry-line mind-map-link-${node.type}${isHighlighted ? ' is-highlighted' : ''}`}
+                  key={`${node.id}-${entryId}`}
+                  x1={node.x + 92}
+                  y1={node.y}
+                  x2={entry.x - 112}
+                  y2={entry.y}
+                />
+              )
+            })
+          ))}
+
+          <g className="mind-map-root">
+            <circle cx="76" cy={graph.height / 2} r="37" />
+            <text x="76" y={graph.height / 2 - 3}>✦</text>
+            <text className="mind-map-root-label" x="76" y={graph.height / 2 + 57}>Мой дневник</text>
           </g>
-        ))}
-        {graph.entries.map((entry) => (
-          <g
-            className={`mind-map-node mind-map-entry${selectedId === entry.nodeId ? ' is-selected' : ''}${highlightedIds.size && highlightedIds.has(entry.id) ? ' is-related' : ''}`}
-            key={entry.nodeId}
-            role="button"
-            tabIndex="0"
-            onClick={() => setSelectedId(entry.nodeId)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' || event.key === ' ') setSelectedId(entry.nodeId)
-            }}
-          >
-            <circle cx={entry.x} cy={entry.y} r="15" />
-            <text x={entry.x} y={entry.y + 31}>{entry.id}</text>
-            <title>{entry.title}</title>
-          </g>
-        ))}
-      </svg>
+          {graph.groups.map((group) => (
+            <g className={`mind-map-hub mind-map-hub-${group.type}`} key={`hub-${group.type}`}>
+              <circle cx={group.hub.x} cy={group.hub.y} r="14" />
+              <text x={group.hub.x} y={group.hub.y + 4}>{group.nodes.length}</text>
+            </g>
+          ))}
+          {graph.groups.flatMap((group) => group.nodes.map((node) => (
+            <g
+              className={`mind-map-card mind-map-card-${node.type}${selectedId === node.id ? ' is-selected' : ''}${node.entryIds.some((id) => highlightedIds.has(id)) ? ' is-related' : ''}`}
+              key={node.id}
+              role="button"
+              tabIndex="0"
+              aria-label={`${node.label}, ${node.entryIds.length} записей`}
+              onClick={() => selectNode(node.id)}
+              onKeyDown={(event) => handleNodeKeyDown(event, node.id)}
+            >
+              <rect x={node.x - 91} y={node.y - 23} width="182" height="46" rx="14" />
+              <circle className="mind-map-card-dot" cx={node.x - 72} cy={node.y} r="5" />
+              <text x={node.x - 58} y={node.y + 4}>{node.label.slice(0, 20)}</text>
+              <title>{node.label}: {node.entryIds.length} записей</title>
+            </g>
+          )))}
+          {graph.entries.map((entry) => (
+            <g
+              className={`mind-map-entry-card${selectedId === entry.id ? ' is-selected' : ''}${highlightedIds.has(entry.entryIds[0]) ? ' is-related' : ''}`}
+              key={entry.id}
+              role="button"
+              tabIndex="0"
+              aria-label={`Запись ${entry.title}`}
+              onClick={() => selectNode(entry.id)}
+              onKeyDown={(event) => handleNodeKeyDown(event, entry.id)}
+            >
+              <rect x={entry.x - 107} y={entry.y - 25} width="214" height="50" rx="15" />
+              <text className="mind-map-entry-date" x={entry.x - 91} y={entry.y - 5}>{entry.date}</text>
+              <text className="mind-map-entry-title" x={entry.x - 91} y={entry.y + 13}>{entry.title.slice(0, 22)}</text>
+              <title>{entry.title}</title>
+            </g>
+          ))}
+        </svg>
+      </div>
       {selectedNode && (
         <section className="mind-map-results" aria-live="polite">
-          <h3>Записи: {selectedNode.label || selectedNode.title}</h3>
-          {relatedEntries.map((entry) => (
-            <article key={entry.id}>
-              <time dateTime={entry.date}>{entry.date}</time>
-              <strong>{entry.title}</strong>
-              <p>{entry.content}</p>
-            </article>
-          ))}
+          <div className="mind-map-results-heading">
+            <div><span className="digest-eyebrow">СВЯЗАННЫЕ МОМЕНТЫ</span><h3>{selectedNode.label || selectedNode.title}</h3></div>
+            <button className="text-button" type="button" onClick={() => setSelectedId('')}>Сбросить выбор</button>
+          </div>
+          <div className="mind-map-result-grid">
+            {relatedEntries.map((entry) => (
+              <article key={entry.id}>
+                <time dateTime={entry.date}>{entry.date}</time>
+                <strong>{entry.title}</strong>
+                <p>{entry.content}</p>
+              </article>
+            ))}
+          </div>
         </section>
       )}
     </div>

@@ -5,6 +5,7 @@ const { Entry, Photo, Tag, Diary, EntryRevision } = require('../models');
 const emitEntryEvent = require('../realtime/entry-events');
 const logActivity = require('../services/activity-log');
 const { getDigest } = require('../services/digest');
+const { isEntryDateAllowed, isValidDateOnly, getEntryDateBounds } = require('../services/entry-date');
 
 const uploadDirectory = path.join(__dirname, '..', 'uploads');
 
@@ -177,13 +178,21 @@ async function createEntry(req, res, next) {
   if (validationError) {
     return res.status(400).json({ error: validationError });
   }
+  if (req.body.date !== undefined && !isEntryDateAllowed(req.body.date)) {
+    const { min, max } = getEntryDateBounds();
+    return res.status(400).json({ error: `Entry date must be between ${min} and ${max}; future dates are not allowed` });
+  }
 
   try {
     if (req.body.diaryId !== undefined && req.body.diaryId !== null) {
       const diary = await Diary.findOne({ where: { id: req.body.diaryId, userId: req.user.id, isArchived: false } });
       if (!diary) return res.status(400).json({ error: 'Diary not found or archived' });
     }
-    const entry = await Entry.create({ ...normalizeEntryData(req.body), userId: req.user.id });
+    const entry = await Entry.create({
+      ...normalizeEntryData(req.body),
+      date: req.body.date ?? getEntryDateBounds().max,
+      userId: req.user.id
+    });
     await updateRelations(entry, req.body);
     const savedEntry = await Entry.findByPk(entry.id, { include });
     emitEntryEvent(req, 'entry:created', savedEntry.id);
@@ -204,6 +213,10 @@ async function replaceEntry(req, res, next) {
     const existingEntry = id === null ? null : await Entry.findOne({ where: { id, userId: req.user.id }, include: [{ association: 'photos' }] });
     if (!existingEntry || existingEntry.userId !== req.user.id) {
       return res.status(404).json({ error: 'Entry not found' });
+    }
+    if (req.body.date !== undefined && req.body.date !== existingEntry.date && !isEntryDateAllowed(req.body.date)) {
+      const { min, max } = getEntryDateBounds();
+      return res.status(400).json({ error: `Entry date must be between ${min} and ${max}; future dates are not allowed` });
     }
     if (req.body.diaryId !== undefined && req.body.diaryId !== null) {
       const diary = await Diary.findOne({ where: { id: req.body.diaryId, userId: req.user.id } });
@@ -247,7 +260,7 @@ async function removeEntry(req, res, next) {
 }
 
 async function getStats(req, res, next) {
-  const today = req.query.date || new Date().toISOString().slice(0, 10);
+  const today = req.query.date || getEntryDateBounds().max;
   if (!isValidDateOnly(today)) {
     return res.status(400).json({ error: 'Query parameter "date" must be a valid YYYY-MM-DD date' });
   }
@@ -507,12 +520,6 @@ async function getPeriodDigest(req, res, next) {
   } catch (error) {
     return next(error);
   }
-}
-
-function isValidDateOnly(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(`${value}T00:00:00.000Z`);
-  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 async function removeUploadedFiles(urls) {

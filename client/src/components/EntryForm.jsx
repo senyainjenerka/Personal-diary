@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { getErrorMessage, uploadPhotos } from '../api.js'
 import useDebounce from '../hooks/useDebounce.js'
 import { readJSON, removeItem, writeJSON } from '../utils/storage.js'
+import { getEntryDateLimits } from '../utils/entryDateLimits.js'
 
 const moods = [
   ['happy', 'Радостное'],
@@ -87,6 +88,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
   const [uploadProgress, setUploadProgress] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
   const isQuestionAnswer = Boolean(prompt || initialTags)
+  const dateLimits = getEntryDateLimits()
   const debouncedDraft = useDebounce(form, 500)
   const isDraftPending = JSON.stringify(form) !== JSON.stringify(debouncedDraft)
 
@@ -120,6 +122,10 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
     const content = form.content.trim()
     if (!title || !content) {
       setError('Без заголовка и текста запись не получится.')
+      return
+    }
+    if (form.date !== entry?.date && (form.date < dateLimits.min || form.date > dateLimits.max)) {
+      setError(`Выберите дату от ${dateLimits.min} до сегодняшнего дня.`)
       return
     }
 
@@ -195,7 +201,16 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
       </div>
       <div className="field">
         <label htmlFor="entry-date">Дата</label>
-        <input id="entry-date" name="date" type="date" value={form.date} onChange={updateField} />
+        <input
+          id="entry-date"
+          name="date"
+          type="date"
+          min={dateLimits.min}
+          max={dateLimits.max}
+          value={form.date}
+          onChange={updateField}
+        />
+        <span className="field-hint">Можно выбрать сегодня или дату за последние 10 лет.</span>
       </div>
       <div className="field field-wide">
         <label htmlFor="entry-content">Текст записи *</label>

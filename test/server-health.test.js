@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const jwt = require('jsonwebtoken');
-
+const { getEntryDateBounds } = require('../services/entry-date');
 const app = require('../server');
 
 test('GET /health responds with an OK status', async (context) => {
@@ -41,6 +41,36 @@ test('Mongo activity degrades cleanly and the old Mongo entry route is removed',
     headers: { Authorization: `Bearer ${token}` }
   });
   assert.equal(invalidMonthResponse.status, 400);
+
+  const tomorrow = new Date(`${getEntryDateBounds().max}T00:00:00.000Z`);
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const futureEntryResponse = await fetch(`${baseUrl}/entries`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      title: 'Будущая запись',
+      content: 'Не должна сохраниться',
+      date: tomorrow.toISOString().slice(0, 10)
+    })
+  });
+  assert.equal(futureEntryResponse.status, 400);
+
+  const oldEntryResponse = await fetch(`${baseUrl}/entries`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      title: 'Слишком старая запись',
+      content: 'Не должна сохраниться',
+      date: '1900-01-01'
+    })
+  });
+  assert.equal(oldEntryResponse.status, 400);
 
   const invalidDiaryResponse = await fetch(`${baseUrl}/diaries/not-an-id`, {
     method: 'DELETE',

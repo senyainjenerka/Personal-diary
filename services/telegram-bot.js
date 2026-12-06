@@ -14,6 +14,8 @@ const {
 } = require('./telegram-log');
 const { getDigest } = require('./digest');
 const createMediaGroupBuffer = require('./telegram-media-groups');
+const { parseTelegramEntryInput } = require('./telegram-entry-input');
+const { getEntryDateBounds } = require('./entry-date');
 const emitEntryEvent = require('../realtime/entry-events');
 const logActivity = require('./activity-log');
 
@@ -22,11 +24,11 @@ const maximumPhotoSize = 5 * 1024 * 1024;
 const dailySent = new Set();
 const weeklyDigestsSent = new Set();
 
-function todayUtc() {
-  return new Date().toISOString().slice(0, 10);
+function todayDate() {
+  return getEntryDateBounds().max;
 }
 
-async function getPromptForToday(userId, date = todayUtc()) {
+async function getPromptForToday(userId, date = todayDate()) {
   const existing = await findQuestionForDate(userId, date);
   if (existing?.question) return existing.question;
   return choosePrompt(await getQuestionHistory(userId), `${userId}:${date}`);
@@ -51,7 +53,7 @@ async function downloadTelegramPhoto(bot, photo) {
 }
 
 async function sendDailyQuestions(bot) {
-  const date = todayUtc();
+  const date = todayDate();
   const users = await User.findAll({
     where: { telegramChatId: { [Op.ne]: null } },
     attributes: ['id', 'telegramChatId']
@@ -84,7 +86,7 @@ async function sendDailyQuestions(bot) {
 async function sendWeeklyDigests(bot) {
   const now = new Date();
   if (now.getUTCDay() !== 0 || now.getUTCHours() < 18) return;
-  const date = todayUtc();
+  const date = todayDate();
   const users = await User.findAll({
     where: { telegramChatId: { [Op.ne]: null } },
     attributes: ['id', 'telegramChatId']
@@ -119,7 +121,9 @@ async function saveIncomingMessages(bot, io, messages) {
   const photos = messages
     .map((item) => item.photo?.[item.photo.length - 1])
     .filter(Boolean);
-  const content = messages.map((item) => (item.text || item.caption || '').trim()).find(Boolean) || '';
+  const rawText = messages.map((item) => item.text || item.caption || '').find(Boolean) || '';
+  const parsedInput = parseTelegramEntryInput(rawText);
+  const { content } = parsedInput;
   if (!photos.length && !content) return;
 
   const photoUrls = [];
@@ -158,15 +162,21 @@ async function saveIncomingMessages(bot, io, messages) {
       userId: user.id,
       title,
       content: content || (photos.length > 1 ? `Фото из Telegram (${photos.length})` : 'Фото из Telegram'),
-      date: todayUtc(),
+      date: parsedInput.date,
       isPrivate: true
     });
     if (photoUrls.length) {
       await Photo.bulkCreate(photoUrls.map((url) => ({ entryId: entry.id, url })));
     }
-    if (isQuestionReply) {
-      const [tag] = await Tag.findOrCreate({ where: { name: 'вопрос-дня' } });
-      await entry.setTags([tag]);
+    const tagNames = [...parsedInput.tags];
+    if (isQuestionReply && !tagNames.some((tag) => tag.toLocaleLowerCase('ru-RU') === 'вопрос-дня')) {
+      tagNames.push('вопрос-дня');
+    }
+    if (tagNames.length) {
+      const tags = await Promise.all(tagNames.map((name) =>
+        Tag.findOrCreate({ where: { name } }).then(([tag]) => tag)
+      ));
+      await entry.setTags(tags);
     }
   } catch (error) {
     if (entry) {
@@ -260,6 +270,28 @@ function startTelegramBot(io, token = process.env.TELEGRAM_BOT_TOKEN) {
     await saveTelegramLog({ userId: user.id, type: 'digest', answer: digest.summary });
   });
 
+  bot.command('entry', async (context) => {
+    try {
+      const input = parseTelegramEntryInput(context.message.text);
+      if (!input.content && !context.message.photo) {
+        await context.reply('Напишите текст после команды. Пример: /entry 2026-12-01 #учёба Подготовила конспект');
+        return;
+      }
+      await saveIncomingMessages(bot, io, [context.message]);
+    } catch (error) {
+      await context.reply(error.userMessage || 'Не удалось сохранить запись. Попробуйте ещё раз.');
+    }
+  });
+
+  bot.help(async (context) => {
+    await context.reply(
+      'Запись: /entry [ГГГГ-ММ-ДД] #тег1 #тег2 текст\n' +
+      'Пример: /entry 2026-12-01 #учёба #экзамен Повторила конспект\n' +
+      'Без даты запись сохранится за сегодня. Для фото укажите дату и теги в подписи.\n' +
+      'Допустимы даты за последние 10 лет и не позже сегодняшнего дня.'
+    );
+  });
+
   bot.on('message', async (context) => {
     const message = context.message;
     if (!message.text && !message.caption && !message.photo) return;
@@ -272,7 +304,7 @@ function startTelegramBot(io, token = process.env.TELEGRAM_BOT_TOKEN) {
       await saveIncomingMessages(bot, io, [message]);
     } catch (error) {
       console.error(`Unable to save Telegram message: ${error.message}`);
-      await context.reply('Не удалось сохранить сообщение. Попробуйте ещё раз.');
+      await context.reply(error.userMessage || 'Не удалось сохранить сообщение. Попробуйте ещё раз.');
     }
   });
 
