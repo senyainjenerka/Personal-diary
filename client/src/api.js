@@ -43,6 +43,7 @@ export function toClient(data) {
     ...data,
     tags: data.tags ? data.tags.map((tag) => tag.name) : [],
     photos: data.photos ? data.photos.map((photo) => photo.url) : [],
+    mediaItems: data.mediaItems ?? [],
   }
 }
 
@@ -113,6 +114,12 @@ export const createDiary = (data) => api.post('/diaries', data).then((response) 
 export const updateDiary = (id, data) => api.patch(`/diaries/${id}`, data).then((response) => response.data)
 export const deleteDiary = (id) => api.delete(`/diaries/${id}`)
 export const fetchActivity = () => api.get('/activity').then((response) => response.data)
+export const searchMedia = (type, query) => api.get('/media/search', {
+  params: { type, q: query },
+}).then((response) => response.data)
+export const getMediaLibrary = (type = '') => api.get('/media/library', {
+  params: type ? { type } : {},
+}).then((response) => response.data)
 
 export function fetchEntries(params, signal) {
   return withRetry(() => api.get('/entries', { params, signal })).then((response) => ({

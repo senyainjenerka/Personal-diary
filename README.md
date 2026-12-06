@@ -45,6 +45,8 @@ Frontend доступен на `http://localhost`, API — на `http://localhos
 | `JWT_SECRET` | Секрет подписи JWT; замените пример на случайное значение. |
 | `TELEGRAM_BOT_TOKEN` | Необязательный токен Telegram-бота. Без него бот не запускается. |
 | `TELEGRAM_BOT_USERNAME` | Необязательное имя бота без `@`, используется для ссылки подключения. |
+| `KINOPOISK_API_KEY` | Необязательный API-ключ Kinopoisk Unofficial API для поиска фильмов; без него используется iTunes. |
+| `GOOGLE_BOOKS_API_KEY` | Необязательный API-ключ Google Books; поиск книг работает и без ключа. |
 | `CLIENT_ORIGIN` | Разрешённые CORS origins, разделённые запятыми. |
 | `VITE_API_URL` | API URL, который Vite встраивает при сборке клиента. |
 
@@ -75,6 +77,7 @@ npm run build
 - **Дайджест:** `/entries/digest?period=week` или `month` возвращает число записей, популярные области и теги, распределение настроений и короткое шаблонное резюме.
 - **Карта мыслей:** интерактивная SVG-схема связывает записи с областями, тегами и местами.
 - **PDF-книга:** выберите даты и область, затем нажмите «Скачать PDF-книгу» и выберите сохранение в PDF в диалоге печати браузера. Фотографии включаются в печатную версию.
+- **Медиатека:** к записям можно прикрепить найденные через iTunes, Google Books или Kinopoisk фильмы, книги и песни, поставить оценку и прослушать фрагмент трека. Полка «Медиатека» собирает их из записей; в дайджест добавлены счётчики фильмов, книг и песен.
 - **Фотографии:** файлы хранятся в `uploads/`, загружаются через `POST /uploads` и доступны по `/uploads/<имя>`.
 
 ## Основные API-маршруты
@@ -91,6 +94,8 @@ npm run build
 | `DELETE` | `/entries/:id/force` | Окончательное удаление. |
 | `GET` | `/entries/:id/revisions` | История версий; восстановление — `POST /entries/:id/revisions/:revisionId/restore`. |
 | `GET` | `/entries/digest?period=week` | Итоги недели или месяца. |
+| `GET` | `/media/search?type=movie&q=...` | Поиск фильмов (`movie`), книг (`book`) или песен (`track`). |
+| `GET` | `/media/library?type=book` | Сохранённые медиа текущего пользователя; `type` необязателен. |
 | `GET` | `/entries/map` | Данные для карты связей. |
 | `GET` | `/entries/export?from=YYYY-MM-DD&to=YYYY-MM-DD&diaryId=1` | Записи для печатной книги. |
 | `GET`, `POST`, `PATCH` | `/diaries` | Список, создание и изменение области; `?archived=true` возвращает архив. |
@@ -106,6 +111,7 @@ npm run build
 | `migrations/20261130000100-create-diaries-and-entry-flags.js`, `Diaries`, поля `Entries.diaryId`, `isBookmarked`, `deletedAt` | Область связывает пользователя с его записями. Закладка — обычный флаг, а `deletedAt` позволяет сначала отправлять запись в корзину. |
 | `migrations/20261130000200-create-entry-revisions.js`, `EntryRevisions` | Перед изменением хранится прежний текст, поэтому его можно просмотреть и восстановить. |
 | `migrations/20261130000300-add-telegram-link-to-users.js`, поля `Users.telegram*` | Код привязки действует ограниченное время; после проверки Telegram ID чата сохраняется у пользователя. |
+| `migrations/20261206000100-create-entry-media.js`, `EntryMedia` | Фильм, книга или песня связаны с конкретной записью, хранят обложку, сведения и личную оценку. |
 | `models/activity-log.model.js`, коллекция `ActivityLog` | MongoDB подходит для гибкой истории действий: запись, действие, время и дополнительные детали. |
 | `models/telegram-log.model.js`, коллекция `TelegramLog` | Хранит отправленные вопросы и ответы Telegram, чтобы не повторять вопрос пользователю. |
 | `services/telegram-bot.js`, `data/reflectionPrompts.js` | Бот связывает Telegram с аккаунтом, получает вопрос дня и превращает ответы/фото в записи PostgreSQL. |

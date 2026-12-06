@@ -34,6 +34,7 @@ function matchesFilters(entry, filters) {
   if (filters.date && entry.date !== filters.date) return false
   if (filters.bookmarked === 'true' && !entry.isBookmarked) return false
   if (filters.hasPhotos === 'true' && entry.photos.length === 0) return false
+  if (filters.entryId && String(entry.id) !== String(filters.entryId)) return false
   if (filters.diaryId && String(entry.diaryId) !== String(filters.diaryId)) return false
   return true
 }

@@ -27,6 +27,7 @@ import ActivityDialog from './ActivityDialog.jsx'
 import DigestDialog from './DigestDialog.jsx'
 import MindMap from './MindMap.jsx'
 import PrintableBook from './PrintableBook.jsx'
+import MediaShelf from './MediaShelf.jsx'
 
 function getToday() {
   const date = new Date()
@@ -47,6 +48,7 @@ function EntryManager() {
   const [statsMonth, setStatsMonth] = useState(getCurrentMonth)
   const [statsDay, setStatsDay] = useState('')
   const [activePage, setActivePage] = useState('entries')
+  const [focusedEntryId, setFocusedEntryId] = useState(null)
   const [activeView, setActiveView] = useState('all')
   const [selectedDiaryId, setSelectedDiaryId] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -78,7 +80,8 @@ function EntryManager() {
     ...(activeView === 'files' ? { hasPhotos: 'true' } : {}),
     ...(activeView === 'questionAnswers' ? { tag: 'вопрос-дня' } : {}),
     ...(activeView === 'diary' && selectedDiaryId ? { diaryId: selectedDiaryId } : {}),
-  }), [activeView, debouncedSearch, mood, privacyFilter, selectedDiaryId, sortBy, tag])
+    ...(focusedEntryId ? { entryId: focusedEntryId } : {}),
+  }), [activeView, debouncedSearch, focusedEntryId, mood, privacyFilter, selectedDiaryId, sortBy, tag])
 
   const {
     entries,
@@ -126,6 +129,11 @@ function EntryManager() {
   useEffect(() => {
     void refreshStats(statsMonth)
   }, [refreshStats, statsMonth])
+
+  useEffect(() => {
+    if (activePage !== 'entries' || !focusedEntryId || isLoading) return
+    document.getElementById(`entry-${focusedEntryId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, [activePage, entries, focusedEntryId, isLoading])
 
   useEffect(() => {
     let isMounted = true
@@ -200,6 +208,7 @@ function EntryManager() {
   const selectView = useCallback((view) => {
     setActivePage('entries')
     setActiveView(view)
+    setFocusedEntryId(null)
     if (view === 'trash') void reloadTrash()
     setSelectedDiaryId('')
     setEditingId(null)
@@ -209,9 +218,21 @@ function EntryManager() {
   const selectDiary = useCallback((diary) => {
     setActivePage('entries')
     setActiveView('diary')
+    setFocusedEntryId(null)
     setSelectedDiaryId(String(diary.id))
     setEditingId(null)
     setShowEntryForm(false)
+  }, [])
+
+  const openMediaEntry = useCallback((entryId) => {
+    setSearch('')
+    setPrivacyFilter('')
+    setMood('')
+    setTag('')
+    setActiveView('all')
+    setSelectedDiaryId('')
+    setFocusedEntryId(entryId)
+    setActivePage('entries')
   }, [])
 
   async function handleToggleBookmark(id) {
@@ -369,7 +390,11 @@ function EntryManager() {
           </button>
       </nav>
 
-      {activePage === 'mindMap' ? (
+      {activePage === 'media' ? (
+          <section className="insights-page" aria-label="Медиатека">
+            <MediaShelf onSelectEntry={openMediaEntry} />
+          </section>
+      ) : activePage === 'mindMap' ? (
           <section className="insights-page" aria-labelledby="mind-map-heading">
             <div className="insights-heading">
               <div>
@@ -430,6 +455,9 @@ function EntryManager() {
             </button>
             <button type="button" className={activeView === 'questionAnswers' ? 'navigation-active' : ''} onClick={() => selectView('questionAnswers')}>
               Ответы на вопросы дня <span>{stats?.questionAnswers ?? 0}</span>
+            </button>
+            <button type="button" className={activePage === 'media' ? 'navigation-active' : ''} onClick={() => setActivePage('media')}>
+              🎞️ Медиатека
             </button>
             <div className="diary-navigation-heading">
               <h2>Дневники</h2>
@@ -517,6 +545,11 @@ function EntryManager() {
             <div className="list-tools">
               {activeView !== 'trash' && <span className="counter-line">Показано <strong>{entries.length}</strong> из <strong>{total}</strong></span>}
               <button className="button button-secondary" type="button" onClick={() => startCreate()}>Новая запись</button>
+              {focusedEntryId && (
+                <button className="button button-secondary" type="button" onClick={() => setFocusedEntryId(null)}>
+                  Показать все записи
+                </button>
+              )}
               <button className="button button-secondary" type="button" onClick={() => setShowRandomEntry(true)}>
                 Страница наугад
               </button>
@@ -567,7 +600,9 @@ function EntryManager() {
                 {entries.map((entry) => (
                   <EntryItem
                     key={entry.id}
+                    id={`entry-${entry.id}`}
                     entry={entry}
+                    isHighlighted={entry.id === focusedEntryId}
                     search={search}
                     onEdit={startEdit}
                     onDelete={removeEntry}

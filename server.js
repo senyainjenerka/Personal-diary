@@ -16,6 +16,7 @@ const uploadsRouter = require('./routes/uploads.routes');
 const diariesRouter = require('./routes/diaries.routes');
 const activityRouter = require('./routes/activity.routes');
 const telegramRouter = require('./routes/telegram.routes');
+const mediaRouter = require('./routes/media.routes');
 const { sequelize } = require('./models');
 const { ValidationError } = require('sequelize');
 const jwt = require('jsonwebtoken');
@@ -62,6 +63,7 @@ app.use('/entries', entriesRouter);
 app.use('/diaries', diariesRouter);
 app.use('/activity', activityRouter);
 app.use('/telegram', telegramRouter);
+app.use('/media', mediaRouter);
 app.use('/tags', tagsRouter);
 app.use('/auth', authRouter);
 app.use('/profile', profileRouter);
@@ -103,6 +105,10 @@ app.use((err, req, res, next) => {
 
   if (err.status === 400) {
     return res.status(400).json({ error: err.message });
+  }
+  if (err.status === 502) {
+    console.error(`Media provider request failed: ${err.message}`);
+    return res.status(502).json({ error: 'Не удалось получить результаты поиска от медиасервиса. Попробуйте позже.' });
   }
 
   console.error(err);

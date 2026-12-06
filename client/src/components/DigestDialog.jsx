@@ -50,6 +50,7 @@ function DigestDialog({ onClose }) {
   const error = isCurrentPeriod ? result.error : ''
   const isLoading = !isCurrentPeriod || result.isLoading
   const moodTotal = digest ? Object.values(digest.moods).reduce((sum, count) => sum + count, 0) : 0
+  const mediaTotal = digest ? Object.values(digest.mediaCounts || {}).reduce((sum, count) => sum + count, 0) : 0
   const activeDays = digest?.dailyCounts?.filter((day) => day.count > 0).length ?? 0
   const activityMaximum = Math.max(...(digest?.dailyCounts ?? []).map((day) => day.count), 1)
 
@@ -102,6 +103,11 @@ function DigestDialog({ onClose }) {
                 <span>Тегов</span>
                 <strong>{digest.tagCount ?? digest.tags.length}</strong>
                 <small>тем и идей</small>
+              </article>
+              <article className="digest-metric">
+                <span>Медиамоменты</span>
+                <strong>{mediaTotal}</strong>
+                <small>фильмов, книг и песен</small>
               </article>
             </div>
 
@@ -161,6 +167,18 @@ function DigestDialog({ onClose }) {
                 emptyText="Теги пока не встречались."
                 color="rose"
               />
+              <section className="digest-panel digest-media-panel">
+                <div className="digest-panel-heading">
+                  <div><span className="digest-eyebrow">САУНДТРЕК И ИСТОРИИ</span><h3>Медиамоменты</h3></div>
+                </div>
+                {mediaTotal ? (
+                  <ul>
+                    <li>🎬 Фильмы <strong>{digest.mediaCounts.movie}</strong></li>
+                    <li>📚 Книги <strong>{digest.mediaCounts.book}</strong></li>
+                    <li>🎵 Песни <strong>{digest.mediaCounts.track}</strong></li>
+                  </ul>
+                ) : <p className="digest-empty">Медиа к записям за этот период не добавлялись.</p>}
+              </section>
             </div>
 
             <section className="digest-summary">

@@ -72,6 +72,30 @@ test('Mongo activity degrades cleanly and the old Mongo entry route is removed',
   });
   assert.equal(oldEntryResponse.status, 400);
 
+  const invalidMediaTypeResponse = await fetch(`${baseUrl}/media/search?type=series&q=test`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(invalidMediaTypeResponse.status, 400);
+
+  const invalidLibraryTypeResponse = await fetch(`${baseUrl}/media/library?type=series`, {
+    headers: { Authorization: `Bearer ${token}` }
+  });
+  assert.equal(invalidLibraryTypeResponse.status, 400);
+
+  const invalidMediaItemResponse = await fetch(`${baseUrl}/entries`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      title: 'Проверка медиа',
+      content: 'Проверка валидации типа',
+      mediaItems: [{ type: 'series', title: 'Недопустимый тип' }]
+    })
+  });
+  assert.equal(invalidMediaItemResponse.status, 400);
+
   const invalidDiaryResponse = await fetch(`${baseUrl}/diaries/not-an-id`, {
     method: 'DELETE',
     headers: { Authorization: `Bearer ${token}` }

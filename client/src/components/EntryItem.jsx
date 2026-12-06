@@ -1,5 +1,6 @@
 import { memo } from 'react'
 import PhotoGallery from './PhotoGallery.jsx'
+import MediaAttachmentCard from './MediaAttachmentCard.jsx'
 
 const moodLabels = {
   happy: 'радостно',
@@ -46,12 +47,13 @@ function highlightText(text, query) {
   )
 }
 
-function EntryItem({ entry, search, onEdit, onDelete, onToggleBookmark, onHistory }) {
+function EntryItem({ id, entry, search, isHighlighted, onEdit, onDelete, onToggleBookmark, onHistory }) {
   const formattedDate = formatDate(entry.date)
 
   return (
     <article
-      className={`entry-sheet${entry.isPrivate ? ' entry-private' : ''}${entry._pending ? ' entry-pending' : ''}`}
+      id={id}
+      className={`entry-sheet${entry.isPrivate ? ' entry-private' : ''}${entry._pending ? ' entry-pending' : ''}${isHighlighted ? ' entry-media-highlight' : ''}`}
       aria-busy={entry._pending || undefined}
     >
       <div className="entry-date-column">
@@ -88,6 +90,11 @@ function EntryItem({ entry, search, onEdit, onDelete, onToggleBookmark, onHistor
           </p>
         )}
         <PhotoGallery photos={entry.photos} title={entry.title} />
+        {entry.mediaItems?.length > 0 && (
+          <div className="entry-media-list" aria-label="Фильмы, книги и музыка">
+            {entry.mediaItems.map((item) => <MediaAttachmentCard item={item} key={item.id ?? `${item.type}-${item.externalId}`} />)}
+          </div>
+        )}
         <div className="entry-actions">
           <button className="text-button" type="button" onClick={() => onToggleBookmark(entry.id)} disabled={entry._pending}>
             {entry.isBookmarked ? '★ В закладках' : '☆ В закладки'}

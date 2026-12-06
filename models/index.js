@@ -14,6 +14,7 @@ const EntryTag = require('./entry-tag.model')(sequelize);
 const User = require('./user.model')(sequelize);
 const Diary = require('./diary.model')(sequelize);
 const EntryRevision = require('./entry-revision.model')(sequelize);
+const EntryMedia = require('./entry-media.model')(sequelize);
 
 Entry.hasMany(Photo, { foreignKey: 'entryId', as: 'photos', onDelete: 'CASCADE' });
 Photo.belongsTo(Entry, { foreignKey: 'entryId' });
@@ -25,7 +26,9 @@ Diary.hasMany(Entry, { foreignKey: 'diaryId', as: 'entries', onDelete: 'SET NULL
 Entry.belongsTo(Diary, { foreignKey: 'diaryId', as: 'diary' });
 Entry.hasMany(EntryRevision, { foreignKey: 'entryId', as: 'revisions', onDelete: 'CASCADE' });
 EntryRevision.belongsTo(Entry, { foreignKey: 'entryId' });
+Entry.hasMany(EntryMedia, { foreignKey: 'entryId', as: 'mediaItems', onDelete: 'CASCADE' });
+EntryMedia.belongsTo(Entry, { foreignKey: 'entryId', as: 'entry' });
 User.hasMany(Diary, { foreignKey: 'userId', as: 'diaries', onDelete: 'CASCADE' });
 Diary.belongsTo(User, { foreignKey: 'userId' });
 
-module.exports = { sequelize, Entry, Photo, Tag, EntryTag, User, Diary, EntryRevision };
+module.exports = { sequelize, Entry, Photo, Tag, EntryTag, User, Diary, EntryRevision, EntryMedia };

@@ -81,6 +81,16 @@ function PrintableBook({ diaries }) {
               {entry.mood && <span className="mood-stamp">{entry.mood}</span>}
               <p>{entry.content}</p>
               {entry.tags.length > 0 && <p>{entry.tags.map((tag) => `#${tag}`).join(' ')}</p>}
+              {entry.mediaItems?.length > 0 && (
+                <p className="print-media-items">
+                  {entry.mediaItems.map((item) => (
+                    <span key={item.id ?? `${item.type}-${item.externalId}`}>
+                      {item.type === 'movie' ? '🎬' : item.type === 'book' ? '📚' : '🎵'} {item.title}
+                      {item.rating ? ` · ${'★'.repeat(item.rating)}` : ''}
+                    </span>
+                  ))}
+                </p>
+              )}
               {entry.photos.map((photo) => <img src={fileUrl(photo)} alt="" key={photo} />)}
             </article>
           ))}

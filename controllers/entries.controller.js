@@ -1,7 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Op, fn, col } = require('sequelize');
-const { Entry, Photo, Tag, Diary, EntryRevision } = require('../models');
+const { Entry, Photo, Tag, Diary, EntryRevision, EntryMedia } = require('../models');
 const emitEntryEvent = require('../realtime/entry-events');
 const logActivity = require('../services/activity-log');
 const { getDigest } = require('../services/digest');
@@ -39,6 +39,25 @@ function validateEntryData(data, partial = false) {
     return 'Field "photos" must be an array of strings';
   }
 
+  if (data.mediaItems !== undefined && (
+    !Array.isArray(data.mediaItems) ||
+    data.mediaItems.length > 10 ||
+    data.mediaItems.some((item) =>
+      !item || typeof item !== 'object' || Array.isArray(item) ||
+      !['movie', 'book', 'track'].includes(item.type) ||
+      typeof item.title !== 'string' || !item.title.trim() ||
+      (item.externalId !== undefined && item.externalId !== null && typeof item.externalId !== 'string') ||
+      (item.subtitle !== undefined && item.subtitle !== null && typeof item.subtitle !== 'string') ||
+      (item.year !== undefined && item.year !== null && typeof item.year !== 'string') ||
+      (item.coverUrl !== undefined && item.coverUrl !== null && typeof item.coverUrl !== 'string') ||
+      (item.previewUrl !== undefined && item.previewUrl !== null && typeof item.previewUrl !== 'string') ||
+      (item.rating !== undefined && item.rating !== null &&
+        (!Number.isInteger(item.rating) || item.rating < 1 || item.rating > 5))
+    )
+  )) {
+    return 'Field "mediaItems" must be an array of up to 10 valid media items';
+  }
+
   if (data.isPrivate !== undefined && typeof data.isPrivate !== 'boolean') {
     return 'Field "isPrivate" must be a boolean';
   }
@@ -69,14 +88,20 @@ function normalizeEntryData(data) {
   if (entryData.content !== undefined) entryData.content = entryData.content.trim();
   delete entryData.photos;
   delete entryData.tags;
+  delete entryData.mediaItems;
   delete entryData.userId;
   return entryData;
 }
 
-const include = [{ association: 'photos' }, { association: 'tags' }, { association: 'diary' }];
+const include = [
+  { association: 'photos' },
+  { association: 'tags' },
+  { association: 'diary' },
+  { association: 'mediaItems' }
+];
 
 async function getAllEntries(req, res, next) {
-  const { search, tag, mood, isPrivate, sort, date, diaryId } = req.query;
+  const { search, tag, mood, isPrivate, sort, date, diaryId, entryId } = req.query;
   const parsedLimit = Number.parseInt(req.query.limit, 10);
   const parsedOffset = Number.parseInt(req.query.offset, 10);
   const limit = Math.min(Math.max(parsedLimit || 5, 1), 50);
@@ -96,6 +121,13 @@ async function getAllEntries(req, res, next) {
   }
 
   const where = { userId: req.user.id };
+  if (entryId !== undefined) {
+    const parsedEntryId = parseId(entryId);
+    if (parsedEntryId === null) {
+      return res.status(400).json({ error: 'Query parameter "entryId" must be a positive integer' });
+    }
+    where.id = parsedEntryId;
+  }
   if (diaryId !== undefined) {
     if (diaryId === 'none') where.diaryId = null;
     else {
@@ -133,7 +165,7 @@ async function getAllEntries(req, res, next) {
         where: { userId: req.user.id },
         raw: true,
       });
-      where.id = { [Op.in]: taggedEntries.map((entry) => entry.id) };
+      where[Op.and] = [...(where[Op.and] || []), { id: { [Op.in]: taggedEntries.map((entry) => entry.id) } }];
     }
 
     const order = sort === 'date-asc'
@@ -552,6 +584,20 @@ async function updateRelations(entry, data) {
   if (data.tags !== undefined) {
     const tags = await Promise.all(data.tags.map((name) => Tag.findOrCreate({ where: { name: name.trim() } }).then(([tag]) => tag)));
     await entry.setTags(tags);
+  }
+  if (data.mediaItems !== undefined) {
+    await EntryMedia.destroy({ where: { entryId: entry.id } });
+    await EntryMedia.bulkCreate(data.mediaItems.map((item) => ({
+      entryId: entry.id,
+      type: item.type,
+      externalId: item.externalId ?? null,
+      title: item.title.trim(),
+      subtitle: item.subtitle ?? null,
+      year: item.year ?? null,
+      coverUrl: item.coverUrl ?? null,
+      previewUrl: item.previewUrl ?? null,
+      rating: item.rating ?? null
+    })), { validate: true });
   }
 }
 

@@ -22,12 +22,16 @@ function summarizeEntries(entries, period, range) {
   const tagCounts = new Map();
   const moods = {};
   const entriesByDate = new Map();
+  const mediaCounts = { movie: 0, book: 0, track: 0 };
   for (const entry of entries) {
     if (entry.diary) diaryCounts.set(entry.diary.name, (diaryCounts.get(entry.diary.name) || 0) + 1);
     for (const tag of entry.tags) tagCounts.set(tag.name, (tagCounts.get(tag.name) || 0) + 1);
     if (entry.mood) moods[entry.mood] = (moods[entry.mood] || 0) + 1;
     const date = String(entry.date).slice(0, 10);
     entriesByDate.set(date, (entriesByDate.get(date) || 0) + 1);
+    for (const item of entry.mediaItems || []) {
+      if (Object.hasOwn(mediaCounts, item.type)) mediaCounts[item.type] += 1;
+    }
   }
 
   const topDiaries = [...diaryCounts].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
@@ -57,6 +61,7 @@ function summarizeEntries(entries, period, range) {
     tagCount: allTags.length,
     moods,
     dailyCounts,
+    mediaCounts,
     summary
   };
 }
@@ -68,7 +73,7 @@ async function getDigest(userId, period = 'week', now = new Date()) {
   const range = getPeriodRange(period, now);
   const entries = await Entry.findAll({
     where: { userId, date: { [Op.between]: [range.from, range.to] } },
-    include: [{ association: 'diary' }, { association: 'tags' }],
+    include: [{ association: 'diary' }, { association: 'tags' }, { association: 'mediaItems' }],
     order: [['date', 'ASC']]
   });
   return summarizeEntries(entries, period, range);

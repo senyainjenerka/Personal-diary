@@ -16,6 +16,8 @@ services:
       JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-value}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
+      KINOPOISK_API_KEY: ${KINOPOISK_API_KEY:-}
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
       CLIENT_ORIGIN: ${CLIENT_ORIGIN:-http://localhost,http://127.0.0.1}
     ports:
       - "3000:3000"

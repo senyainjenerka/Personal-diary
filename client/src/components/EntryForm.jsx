@@ -3,6 +3,7 @@ import { getErrorMessage, uploadPhotos } from '../api.js'
 import useDebounce from '../hooks/useDebounce.js'
 import { readJSON, removeItem, writeJSON } from '../utils/storage.js'
 import { getEntryDateLimits } from '../utils/entryDateLimits.js'
+import MediaPicker from './MediaPicker.jsx'
 
 const moods = [
   ['happy', 'Радостное'],
@@ -84,6 +85,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
   const [error, setError] = useState('')
   const [selectedFiles, setSelectedFiles] = useState([])
   const [existingPhotos, setExistingPhotos] = useState(() => entry?.photos ?? [])
+  const [mediaItems, setMediaItems] = useState(() => entry?.mediaItems ?? [])
   const fileInputRef = useRef(null)
   const [uploadProgress, setUploadProgress] = useState(null)
   const [isSaving, setIsSaving] = useState(false)
@@ -145,6 +147,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
         isPrivate: form.isPrivate,
         tags: normalizeTags(form.tags),
         diaryId: form.diaryId ? Number(form.diaryId) : null,
+        mediaItems,
       }
       if (!entry || selectedFiles.length > 0 || existingPhotos.length !== entry.photos.length) {
         payload.photos = [...existingPhotos, ...uploadedPhotos]
@@ -153,6 +156,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
       removeItem('diary:draft')
       setForm(createEmptyForm())
       setSelectedFiles([])
+      setMediaItems([])
       if (fileInputRef.current) fileInputRef.current.value = ''
       setExistingPhotos([])
     } catch (saveError) {
@@ -317,6 +321,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
         )}
         {uploadProgress !== null && <span className="field-hint" role="status">Загрузка: {uploadProgress}%</span>}
       </div>
+      <MediaPicker items={mediaItems} onChange={setMediaItems} />
       <div className="checkbox-field field-wide">
         <input
           id="entry-private"
