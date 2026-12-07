@@ -14,6 +14,11 @@ services:
       DATABASE_URL: postgresql://${POSTGRES_USER:-diary}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-diary}
       MONGO_URI: ${MONGO_URI:-mongodb://mongo:27017/diary}
       JWT_SECRET: ${JWT_SECRET:-replace-with-a-long-random-value}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-465}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_FROM: ${SMTP_FROM:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       KINOPOISK_API_KEY: ${KINOPOISK_API_KEY:-}

@@ -30,6 +30,7 @@ import PrintableBook from './PrintableBook.jsx'
 import MediaShelf from './MediaShelf.jsx'
 import QuickMediaDialog from './QuickMediaDialog.jsx'
 import EntryDetailsDialog from './EntryDetailsDialog.jsx'
+import ConfirmationDialog from './ConfirmationDialog.jsx'
 
 function getToday() {
   const date = new Date()
@@ -61,6 +62,10 @@ function EntryManager() {
   const [showEntryForm, setShowEntryForm] = useState(false)
   const [showQuickMedia, setShowQuickMedia] = useState(false)
   const [detailsEntryId, setDetailsEntryId] = useState(null)
+  const [diaryForm, setDiaryForm] = useState(null)
+  const [pendingConfirmation, setPendingConfirmation] = useState(null)
+  const [confirmationError, setConfirmationError] = useState('')
+  const [isConfirming, setIsConfirming] = useState(false)
   const [mediaRefreshKey, setMediaRefreshKey] = useState(0)
   const [historyEntryId, setHistoryEntryId] = useState(null)
   const [actionError, setActionError] = useState('')
@@ -214,19 +219,10 @@ function EntryManager() {
     void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
   }, [addEntry, reloadDiaries, statsMonth])
 
-  const removeEntry = useCallback(async (id) => {
-    if (!window.confirm('Переместить запись в корзину? Её можно будет восстановить.')) return
-    setActionError('')
-    try {
-      await deleteEntry(id, statsMonth)
-      await refreshStats(statsMonth)
-      setEditingId((previousId) => (previousId === id ? null : previousId))
-      void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
-      void reloadTrash()
-    } catch (requestError) {
-      setActionError(getErrorMessage(requestError))
-    }
-  }, [deleteEntry, refreshStats, reloadDiaries, reloadTrash, statsMonth])
+  const removeEntry = useCallback((id) => {
+    setConfirmationError('')
+    setPendingConfirmation({ type: 'entry', id, permanent: false })
+  }, [])
 
   const selectView = useCallback((view) => {
     setActivePage('entries')
@@ -261,35 +257,28 @@ function EntryManager() {
     setMobileNavOpen(false)
   }, [setActivePage, setMobileNavOpen])
 
+  async function saveDiaryForm(event) {
+    event.preventDefault()
+    if (!diaryForm?.name.trim()) return
+    setActionError('')
+    try {
+      if (diaryForm.type === 'create') {
+        await createDiary({ name: diaryForm.name.trim() })
+      } else {
+        await updateDiary(diaryForm.diaryId, { name: diaryForm.name.trim() })
+      }
+      await reloadDiaries()
+      setDiaryForm(null)
+    } catch (requestError) {
+      setActionError(getErrorMessage(requestError))
+    }
+  }
+
   async function handleToggleBookmark(id) {
     setActionError('')
     try {
       await toggleBookmark(id)
       await Promise.all([reload(), refreshStats(statsMonth)])
-    } catch (requestError) {
-      setActionError(getErrorMessage(requestError))
-    }
-  }
-
-  async function handleCreateDiary() {
-    const name = window.prompt('Название нового дневника')
-    if (!name?.trim()) return
-    setActionError('')
-    try {
-      await createDiary({ name: name.trim() })
-      await reloadDiaries()
-    } catch (requestError) {
-      setActionError(getErrorMessage(requestError))
-    }
-  }
-
-  async function handleRenameDiary(diary) {
-    const name = window.prompt('Новое название дневника', diary.name)
-    if (!name?.trim() || name.trim() === diary.name) return
-    setActionError('')
-    try {
-      await updateDiary(diary.id, { name: name.trim() })
-      await reloadDiaries()
     } catch (requestError) {
       setActionError(getErrorMessage(requestError))
     }
@@ -306,19 +295,35 @@ function EntryManager() {
     }
   }
 
-  async function handleDeleteDiary(diary) {
-    const confirmed = window.confirm(
-      `Удалить дневник «${diary.name}»? Записи сохранятся, но останутся без дневника.`,
-    )
-    if (!confirmed) return
+  function handleDeleteDiary(diary) {
+    setConfirmationError('')
+    setPendingConfirmation({ type: 'diary', diary })
+  }
 
-    setActionError('')
+  async function confirmPendingAction() {
+    if (!pendingConfirmation || isConfirming) return
+    setIsConfirming(true)
+    setConfirmationError('')
     try {
-      await deleteDiary(diary.id)
-      await reloadDiaries()
-      if (selectedDiaryId === String(diary.id)) selectView('all')
+      if (pendingConfirmation.type === 'diary') {
+        await deleteDiary(pendingConfirmation.diary.id)
+        await reloadDiaries()
+        if (selectedDiaryId === String(pendingConfirmation.diary.id)) selectView('all')
+      } else if (pendingConfirmation.permanent) {
+        await permanentlyDeleteEntry(pendingConfirmation.id)
+        await reloadTrash()
+      } else {
+        await deleteEntry(pendingConfirmation.id, statsMonth)
+        await refreshStats(statsMonth)
+        setEditingId((previousId) => (previousId === pendingConfirmation.id ? null : previousId))
+        void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
+        void reloadTrash()
+      }
+      setPendingConfirmation(null)
     } catch (requestError) {
-      setActionError(getErrorMessage(requestError))
+      setConfirmationError(getErrorMessage(requestError))
+    } finally {
+      setIsConfirming(false)
     }
   }
 
@@ -333,14 +338,9 @@ function EntryManager() {
     }
   }
 
-  async function handlePermanentDelete(id) {
-    if (!window.confirm('Удалить запись окончательно? Это действие нельзя отменить.')) return
-    try {
-      await permanentlyDeleteEntry(id)
-      await reloadTrash()
-    } catch (requestError) {
-      setTrashError(getErrorMessage(requestError))
-    }
+  function handlePermanentDelete(id) {
+    setConfirmationError('')
+    setPendingConfirmation({ type: 'entry', id, permanent: true })
   }
 
   async function handleRevisionRestored() {
@@ -369,10 +369,23 @@ function EntryManager() {
   }, [])
 
   const activeFilters = [
-    search.trim() && ['Поиск', search, () => setSearch('')],
-    privacyFilter && [privacyFilter === 'private' ? 'Личные' : 'Публичные', '', () => setPrivacyFilter('')],
-    mood && ['Настроение', mood, () => setMood('')],
-    tag.trim() && ['Тег', tag, () => setTag('')],
+    focusedEntryId && ['Выбранная запись', '', () => setFocusedEntryId(null)],
+    search.trim() && ['Поиск', search, () => {
+      setFocusedEntryId(null)
+      setSearch('')
+    }],
+    privacyFilter && [privacyFilter === 'private' ? 'Личные' : 'Публичные', '', () => {
+      setFocusedEntryId(null)
+      setPrivacyFilter('')
+    }],
+    mood && ['Настроение', mood, () => {
+      setFocusedEntryId(null)
+      setMood('')
+    }],
+    tag.trim() && ['Тег', tag, () => {
+      setFocusedEntryId(null)
+      setTag('')
+    }],
   ].filter(Boolean)
 
   const heading = activeView === 'trash'
@@ -492,8 +505,34 @@ function EntryManager() {
             </button>
             <div className="diary-navigation-heading">
               <h2>Дневники</h2>
-              <button className="text-button" type="button" onClick={handleCreateDiary}>+ Добавить</button>
+              <button
+                className="text-button"
+                type="button"
+                onClick={() => setDiaryForm({ type: 'create', name: '' })}
+              >
+                + Добавить
+              </button>
             </div>
+            {diaryForm && (
+              <form className="diary-inline-form" onSubmit={saveDiaryForm}>
+                <label className="visually-hidden" htmlFor="diary-inline-name">
+                  {diaryForm.type === 'create' ? 'Название нового дневника' : 'Новое название дневника'}
+                </label>
+                <input
+                  id="diary-inline-name"
+                  autoFocus
+                  maxLength={60}
+                  required
+                  value={diaryForm.name}
+                  placeholder="Название дневника"
+                  onChange={(event) => setDiaryForm((current) => ({ ...current, name: event.target.value }))}
+                />
+                <div>
+                  <button className="text-button" type="submit">Сохранить</button>
+                  <button className="text-button" type="button" onClick={() => setDiaryForm(null)}>Отмена</button>
+                </div>
+              </form>
+            )}
             <ul className="diary-navigation-list">
               {diaries.map((diary) => (
                 <li key={diary.id}>
@@ -505,7 +544,14 @@ function EntryManager() {
                     {diary.icon} {diary.name} <span>{diary.entryCount}</span>
                   </button>
                   <div className="diary-navigation-actions">
-                    <button className="diary-edit-button" type="button" onClick={() => handleRenameDiary(diary)} aria-label={`Переименовать ${diary.name}`}>✎</button>
+                    <button
+                      className="diary-edit-button"
+                      type="button"
+                      onClick={() => setDiaryForm({ type: 'rename', diaryId: String(diary.id), name: diary.name })}
+                      aria-label={`Переименовать ${diary.name}`}
+                    >
+                      ✎
+                    </button>
                     <button className="diary-edit-button diary-delete-button" type="button" onClick={() => handleDeleteDiary(diary)} aria-label={`Удалить ${diary.name}`}>×</button>
                   </div>
                 </li>
@@ -562,15 +608,30 @@ function EntryManager() {
             {activeView !== 'trash' && (
               <Filters
                 search={search}
-                onSearchChange={setSearch}
+                onSearchChange={(value) => {
+                  setFocusedEntryId(null)
+                  setSearch(value)
+                }}
                 privacyFilter={privacyFilter || 'all'}
-                onPrivacyFilterChange={(value) => setPrivacyFilter(value === 'all' ? '' : value)}
+                onPrivacyFilterChange={(value) => {
+                  setFocusedEntryId(null)
+                  setPrivacyFilter(value === 'all' ? '' : value)
+                }}
                 sortBy={sortBy}
-                onSortChange={setSortBy}
+                onSortChange={(value) => {
+                  setFocusedEntryId(null)
+                  setSortBy(value)
+                }}
                 mood={mood}
-                onMoodChange={setMood}
+                onMoodChange={(value) => {
+                  setFocusedEntryId(null)
+                  setMood(value)
+                }}
                 tag={tag}
-                onTagChange={setTag}
+                onTagChange={(value) => {
+                  setFocusedEntryId(null)
+                  setTag(value)
+                }}
               />
             )}
           </div>
@@ -679,7 +740,15 @@ function EntryManager() {
           <section className="side-note-card quick-tags">
             <p className="section-kicker">Быстрые теги</p>
             {quickTags.length ? quickTags.map((item) => (
-              <button className="chip" type="button" key={item.name} onClick={() => setTag(item.name)}>
+              <button
+                className="chip"
+                type="button"
+                key={item.name}
+                onClick={() => {
+                  setFocusedEntryId(null)
+                  setTag(item.name)
+                }}
+              >
                 #{item.name}
               </button>
             )) : <span className="side-note-muted">Теги появятся здесь.</span>}
@@ -718,6 +787,27 @@ function EntryManager() {
           entry={entries.find((entry) => entry.id === historyEntryId)}
           onClose={() => setHistoryEntryId(null)}
           onRestored={handleRevisionRestored}
+        />
+      )}
+      {pendingConfirmation && (
+        <ConfirmationDialog
+          title={pendingConfirmation.type === 'diary'
+            ? 'Удалить дневник?'
+            : pendingConfirmation.permanent
+              ? 'Удалить запись навсегда?'
+              : 'Переместить запись в корзину?'}
+          message={pendingConfirmation.type === 'diary'
+            ? `Дневник «${pendingConfirmation.diary.name}» будет удалён. Его записи сохранятся без дневника.`
+            : pendingConfirmation.permanent
+              ? 'Запись будет удалена окончательно. Это действие нельзя отменить.'
+              : 'Запись можно будет восстановить из корзины.'}
+          confirmLabel={pendingConfirmation.type === 'diary' || pendingConfirmation.permanent ? 'Удалить' : 'В корзину'}
+          isSubmitting={isConfirming}
+          error={confirmationError}
+          onConfirm={confirmPendingAction}
+          onClose={() => {
+            if (!isConfirming) setPendingConfirmation(null)
+          }}
         />
       )}
     </>

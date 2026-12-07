@@ -110,9 +110,18 @@ function App() {
       {user && isEmailDialogOpen && (
         <AccountEmailDialog
           currentEmail={user.email}
+          pendingEmail={user.pendingEmail}
+          emailChangeRetryAfter={user.emailChangeRetryAfter}
           onClose={() => setIsEmailDialogOpen(false)}
+          onVerificationStarted={(pendingEmail, retryAfter) => {
+            setUser((currentUser) => currentUser
+              ? { ...currentUser, pendingEmail, emailChangeRetryAfter: retryAfter }
+              : currentUser)
+          }}
           onEmailUpdated={(email) => {
-            setUser((currentUser) => currentUser ? { ...currentUser, email } : currentUser)
+            setUser((currentUser) => currentUser
+              ? { ...currentUser, email, pendingEmail: null, emailChangeRetryAfter: 0 }
+              : currentUser)
             setIsEmailDialogOpen(false)
           }}
         />

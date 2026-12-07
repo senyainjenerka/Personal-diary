@@ -43,6 +43,7 @@ Frontend доступен на `http://localhost`, API — на `http://localhos
 | `DATABASE_URL` | URL PostgreSQL для локального запуска. |
 | `MONGO_URI` | URI MongoDB. При недоступной MongoDB основной дневник на PostgreSQL продолжает работать. |
 | `JWT_SECRET` | Секрет подписи JWT; замените пример на случайное значение. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | Настройки отправки писем с кодом подтверждения. Без SMTP-секретов используется тестовая почта Ethereal; код и ссылка предпросмотра выводятся в консоль backend. |
 | `TELEGRAM_BOT_TOKEN` | Необязательный токен Telegram-бота. Без него бот не запускается. |
 | `TELEGRAM_BOT_USERNAME` | Необязательное имя бота без `@`, используется для ссылки подключения. |
 | `KINOPOISK_API_KEY` | Необязательный API-ключ Kinopoisk Unofficial API для поиска фильмов; без него используется iTunes. |
@@ -82,11 +83,15 @@ npm run build
 
 ## Основные API-маршруты
 
-Защищённые маршруты требуют заголовок `Authorization: Bearer <JWT>`. Токен выдаётся через `POST /auth/login`; аккаунт создаётся через `POST /auth/register`.
+Защищённые маршруты требуют заголовок `Authorization: Bearer <JWT>`. После `POST /auth/register` email подтверждается через `POST /auth/verify-email`; код повторно отправляется через `POST /auth/resend-code`. Войти можно после подтверждения почты.
 
 | Метод | Маршрут | Назначение |
 | --- | --- | --- |
 | `GET` | `/entries` | Записи пользователя; поддерживаются поиск, дата, дневник, тег, настроение, закладки и наличие фото. |
+| `POST` | `/auth/register` | Создать аккаунт и отправить код подтверждения email. |
+| `POST` | `/auth/verify-email` | Проверить код email и выдать JWT на 7 дней. |
+| `POST` | `/auth/resend-code` | Повторно отправить код подтверждения (не чаще раза в 60 секунд). |
+| `POST` | `/auth/login` | Войти в подтверждённый аккаунт. |
 | `POST`, `PUT` | `/entries`, `/entries/:id` | Создание и изменение записи. |
 | `DELETE` | `/entries/:id` | Перемещение записи в корзину. |
 | `GET` | `/entries/trash` | Просмотр корзины. |
@@ -101,7 +106,9 @@ npm run build
 | `GET`, `POST`, `PATCH` | `/diaries` | Список, создание и изменение области; `?archived=true` возвращает архив. |
 | `GET` | `/activity` | Последние действия пользователя из MongoDB. |
 | `GET` | `/telegram/question` | Вопрос дня для карточки сайта. |
-| `PATCH` | `/profile/email` | Сменить email после подтверждения текущим паролем (`email`, `currentPassword`). |
+| `PATCH` | `/profile/email` | Запросить смену email после проверки текущего пароля; новый адрес вступит в силу после подтверждения кодом. |
+| `POST` | `/profile/email/verify` | Подтвердить новый адрес шестизначным кодом. |
+| `POST` | `/profile/email/resend-code` | Повторно отправить код смены email (не чаще раза в 60 секунд). |
 | `POST` | `/profile/telegram/link` | Создать одноразовый код привязки Telegram. |
 | `POST` | `/uploads` | Загрузить фотографии. |
 

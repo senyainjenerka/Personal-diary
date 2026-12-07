@@ -70,6 +70,9 @@ export function getErrorMessage(error) {
   const { status, data } = error.response
   const message = data?.error ?? ''
   if (status === 400) {
+    if (message === 'Password must be at least 6 characters') return 'Пароль должен содержать не менее 6 символов.'
+    if (data?.code === 'INVALID_VERIFICATION_CODE') return 'Неверный код подтверждения. Проверьте код и попробуйте ещё раз.'
+    if (data?.code === 'VERIFICATION_CODE_EXPIRED') return 'Срок действия кода истёк. Запросите новый код.'
     if (message.includes('Invalid email or password')) return 'Неверный email или пароль.'
     if (message.includes('Email is already registered')) return 'Этот email уже зарегистрирован.'
     if (message === 'Email must be valid') return 'Введите корректный email.'
@@ -78,9 +81,16 @@ export function getErrorMessage(error) {
     return message || 'Проверьте введённые данные.'
   }
   if (status === 401) return 'Неверный email или пароль. Войдите снова.'
+  if (status === 403 && data?.code === 'EMAIL_NOT_VERIFIED') return 'Подтвердите email, чтобы войти в дневник.'
   if (status === 403 && message === 'Current password is incorrect') return 'Неверный текущий пароль.'
   if (status === 409 && message === 'Email is already registered') return 'Этот email уже используется.'
-  if (status === 404) return 'Запись не найдена.'
+  if (status === 429 && data?.code === 'VERIFICATION_CODE_RATE_LIMITED') {
+    return `Новый код можно запросить через ${data.retryAfter ?? 60} сек.`
+  }
+  if (status === 404) {
+    if (message === 'User not found') return 'Аккаунт с таким email не найден.'
+    return 'Запись не найдена.'
+  }
   if (status === 423) {
     const match = message.match(/Try again after (.+)/)
     if (match) {
@@ -107,9 +117,13 @@ export async function withRetry(operation, { retries = 3, baseDelay = 500 } = {}
 }
 
 export const register = (email, password) => api.post('/auth/register', { email, password })
+export const verifyEmail = (email, code) => api.post('/auth/verify-email', { email, code })
+export const resendVerificationCode = (email) => api.post('/auth/resend-code', { email })
 export const login = (email, password) => api.post('/auth/login', { email, password })
 export const fetchProfile = () => api.get('/profile')
 export const updateProfileEmail = (email, currentPassword) => api.patch('/profile/email', { email, currentPassword })
+export const verifyProfileEmail = (code) => api.post('/profile/email/verify', { code })
+export const resendProfileEmailCode = () => api.post('/profile/email/resend-code')
 export const requestTelegramLink = () => api.post('/profile/telegram/link').then((response) => response.data)
 export const fetchQuestion = () => api.get('/telegram/question').then((response) => response.data)
 export const fetchDiaries = (archived = false) => api.get('/diaries', {

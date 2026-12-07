@@ -219,7 +219,7 @@ async function getEntryById(req, res, next) {
     return next(error);
   }
 
-  if (!entry) {
+  if (!entry || entry.userId !== req.user.id) {
     return res.status(404).json({ error: 'Entry not found' });
   }
   return res.json(entry);

@@ -163,9 +163,9 @@ h3 {
 /* ——— раскладка ——— */
 .diary-layout {
   display: grid;
-  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  grid-template-columns: 250px minmax(0, 1fr) 290px;
   align-items: start;
-  gap: 30px;
+  gap: 22px;
 }
 
 .diary-sidebar {
@@ -1548,11 +1548,6 @@ h3 {
 
 /* ——— адаптив ——— */
 @media (max-width: 860px) {
-  .diary-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 26px;
-  }
-
   .realtime-panel {
     display: flex;
     align-items: flex-start;
@@ -1627,22 +1622,7 @@ h3 {
   }
 }
 
-@media (min-width: 861px) and (max-width: 1100px) {
-  .diary-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .diary-sidebar {
-    position: static;
-  }
-}
-
 @media (max-width: 720px) {
-  .app-shell {
-    width: min(100% - 32px, 640px);
-    padding-top: 18px;
-  }
-
   .app-header {
     margin-bottom: 24px;
   }
@@ -3352,15 +3332,6 @@ h3 {
 }
 
 @media (min-width: 768px) and (max-width: 1159px) {
-  .app-shell {
-    width: min(100% - 48px, 1340px);
-  }
-
-  .diary-layout {
-    grid-template-columns: minmax(205px, 0.72fr) minmax(0, 1.65fr);
-    gap: 18px;
-  }
-
   .diary-sidebar {
     position: static;
     gap: 14px;
@@ -3418,7 +3389,6 @@ h3 {
   }
 
   .app-shell {
-    width: calc(100% - 24px);
     padding-top: 12px;
     padding-bottom: calc(80px + env(safe-area-inset-bottom));
   }
@@ -3498,11 +3468,6 @@ h3 {
     font-size: 11px;
     line-height: 1.2;
     white-space: normal;
-  }
-
-  .diary-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
   }
 
   .diary-sidebar {
@@ -4046,12 +4011,6 @@ h3 {
   min-height: 34px;
 }
 
-.diary-layout {
-  grid-template-columns: 250px minmax(0, 1fr) 290px;
-  align-items: start;
-  gap: 22px;
-}
-
 .diary-sidebar {
   position: sticky;
   top: 16px;
@@ -4088,6 +4047,35 @@ h3 {
 }
 
 .diary-navigation-heading .text-button {
+  font-size: 12px;
+}
+
+.diary-inline-form {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px;
+  background: var(--bg-tint);
+}
+
+.diary-inline-form input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px 10px;
+  background: #fff;
+}
+
+.diary-inline-form > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.diary-inline-form .text-button {
   font-size: 12px;
 }
 
@@ -4344,6 +4332,49 @@ h3 {
   clip-path: inset(50%);
 }
 
+.confirmation-overlay {
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+  background: rgba(44, 59, 49, 0.48);
+}
+
+.confirmation-dialog {
+  width: min(100%, 420px);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 22px;
+  background: var(--bg-tint);
+  box-shadow: 0 24px 70px rgba(44, 59, 49, 0.3);
+}
+
+.confirmation-dialog h2 {
+  margin-bottom: 8px;
+}
+
+.confirmation-dialog p {
+  color: var(--ink-soft);
+}
+
+.confirmation-dialog .form-error {
+  color: var(--rose-deep);
+}
+
+.confirmation-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.confirmation-danger {
+  background: linear-gradient(120deg, #bd5265 0%, #963d53 100%);
+}
+
 @media (min-width: 861px) and (max-width: 1159px) {
   .diary-layout {
     grid-template-columns: 220px minmax(0, 1fr);
@@ -4448,21 +4479,6 @@ h3 {
     opacity: .15;
   }
 
-  .diary-layout {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-areas:
-      "navigation"
-      "notes"
-      "main";
-    gap: 12px;
-  }
-
-  .diary-sidebar,
-  .diary-main,
-  .diary-side-notes {
-    grid-area: auto;
-  }
-
   .diary-sidebar {
     position: static;
     max-height: none;
@@ -4522,11 +4538,6 @@ h3 {
 }
 
 @media (max-width: 560px) {
-  .app-shell {
-    width: calc(100% - 24px);
-    padding-top: 12px;
-  }
-
   .app-header {
     margin-bottom: 15px;
     border-radius: 14px;
