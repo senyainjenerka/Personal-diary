@@ -67,6 +67,16 @@ async function register(req, res, next) {
     }
 
     if (existingUser) {
+      const retryAfter = getResendRetryAfter(existingUser);
+      if (retryAfter > 0) {
+        return res.status(429).json({
+          error: 'A verification code was sent recently',
+          code: 'VERIFICATION_CODE_RATE_LIMITED',
+          retryAfter
+        });
+      }
+
+      existingUser.passwordHash = await bcrypt.hash(password, 10);
       await updateAndSendVerificationCode(existingUser);
       return res.status(200).json({ message: 'Verification code sent', email: normalizedEmail });
     }

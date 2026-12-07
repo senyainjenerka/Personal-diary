@@ -106,11 +106,20 @@ test('register saves an unverified user and sends a six-digit code', async (cont
 });
 
 test('register resends a fresh code for an existing unverified user', async (context) => {
-  const user = makeUser({ emailVerificationCode: '111111' });
+  const user = makeUser({
+    passwordHash: 'old-hash',
+    emailVerificationCode: '111111',
+    emailVerificationExpiresAt: new Date(Date.now() + 13 * 60 * 1000)
+  });
   let sentCode;
 
   context.mock.method(User, 'findOne', async () => user);
   context.mock.method(User, 'create', async () => assert.fail('A second account must not be created'));
+  context.mock.method(bcrypt, 'hash', async (password, rounds) => {
+    assert.equal(password, 'another6');
+    assert.equal(rounds, 10);
+    return 'new-hash';
+  });
   context.mock.method(mailer, 'sendVerificationEmail', async (email, code) => {
     assert.equal(email, user.email);
     sentCode = code;
@@ -122,8 +131,35 @@ test('register resends a fresh code for an existing unverified user', async (con
 
   assert.equal(response.statusCode, 200);
   assert.notEqual(sentCode, '111111');
+  assert.equal(user.passwordHash, 'new-hash');
   assert.equal(user.emailVerificationCode, sentCode);
   assert.equal(user.saveCalls, 1);
+});
+
+test('register rate limits repeat registration for an unverified email', async (context) => {
+  const user = makeUser({
+    emailVerificationCode: '111111',
+    emailVerificationExpiresAt: new Date(Date.now() + 14 * 60 * 1000 + 30_000)
+  });
+  context.mock.method(User, 'findOne', async () => user);
+  context.mock.method(bcrypt, 'hash', async () => {
+    assert.fail('Password should not be hashed during the resend cooldown');
+  });
+  context.mock.method(mailer, 'sendVerificationEmail', async () => {
+    assert.fail('No email should be sent during the resend cooldown');
+  });
+
+  const response = await call(authController.register, {
+    body: { email: user.email, password: 'another6' }
+  });
+
+  assert.equal(response.statusCode, 429);
+  assert.equal(response.body.error, 'A verification code was sent recently');
+  assert.equal(response.body.code, 'VERIFICATION_CODE_RATE_LIMITED');
+  assert.equal(typeof response.body.retryAfter, 'number');
+  assert.ok(response.body.retryAfter > 0 && response.body.retryAfter <= 30);
+  assert.equal(user.passwordHash, 'stored-hash');
+  assert.equal(user.saveCalls, 0);
 });
 
 test('verifyEmail confirms the account and returns a seven-day JWT', async (context) => {
