@@ -122,7 +122,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
     event.preventDefault()
     const title = form.title.trim()
     const content = form.content.trim()
-    if (!title || !content) {
+    if (mediaItems.length === 0 && (!title || !content)) {
       setError('Без заголовка и текста запись не получится.')
       return
     }
@@ -193,7 +193,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
   return (
     <form className="entry-form" onSubmit={handleSubmit} onKeyDown={handleKeyDown}>
       <div className="field field-wide">
-        <label htmlFor="entry-title">Заголовок *</label>
+        <label htmlFor="entry-title">{mediaItems.length > 0 ? 'Заголовок (необязательно для медиа-отметки)' : 'Заголовок *'}</label>
         <input
           id="entry-title"
           name="title"
@@ -217,7 +217,7 @@ function EntryForm({ entry, diaries = [], prompt = '', initialTags = '', onSave,
         <span className="field-hint">Можно выбрать сегодня или дату за последние 10 лет.</span>
       </div>
       <div className="field field-wide">
-        <label htmlFor="entry-content">Текст записи *</label>
+        <label htmlFor="entry-content">{mediaItems.length > 0 ? 'Текст (необязательно для медиа-отметки)' : 'Текст записи *'}</label>
         <textarea
           id="entry-content"
           name="content"

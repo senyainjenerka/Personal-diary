@@ -6,6 +6,11 @@ const { getPeriodRange, summarizeEntries } = require('../services/digest');
 const { getEntryDateBounds, isEntryDateAllowed } = require('../services/entry-date');
 const { parseTelegramEntryInput } = require('../services/telegram-entry-input');
 const { mapItunesResult, mapBookResult, mapKinopoiskResult } = require('../services/media-search');
+const {
+  validateEntryData,
+  getEntryDisplayTitle,
+  getMindMapDisplayTitle
+} = require('../controllers/entries.controller');
 const { Entry, EntryMedia } = require('../models');
 
 test('reflection question list has 30 to 50 unique prompts and avoids sent questions', () => {
@@ -40,6 +45,79 @@ test('digest summary aggregates diary, tag, and mood totals', () => {
   ]);
   assert.equal(digest.tagCount, 2);
   assert.deepEqual(digest.mediaCounts, { movie: 1, book: 1, track: 1 });
+});
+
+test('digest counts a media-only entry without title or content', () => {
+  const digest = summarizeEntries([{
+    title: '',
+    content: '',
+    date: '2026-11-23',
+    diary: null,
+    tags: [],
+    mediaItems: [{ type: 'movie' }]
+  }], 'week', { from: '2026-11-23', to: '2026-11-29' });
+
+  assert.equal(digest.count, 1);
+  assert.deepEqual(digest.mediaCounts, { movie: 1, book: 0, track: 0 });
+});
+
+test('digest summarizes media counts, ratings, highlights, and repeated subtitles', () => {
+  const digest = summarizeEntries([
+    {
+      date: '2026-11-23',
+      diary: null,
+      tags: [],
+      mediaItems: [
+        { type: 'movie', title: 'Фильм', subtitle: 'Режиссёр', coverUrl: 'https://example.test/movie.jpg', rating: 4 },
+        { type: 'book', title: 'Книга', subtitle: 'Автор', coverUrl: 'https://example.test/book.jpg', rating: 5 }
+      ]
+    },
+    {
+      date: '2026-11-25',
+      diary: null,
+      tags: [],
+      mediaItems: [
+        { type: 'book', title: 'Ещё книга', subtitle: 'Автор', coverUrl: null, rating: 5 },
+        { type: 'track', title: 'Трек', subtitle: 'Исполнитель', coverUrl: null, rating: 3 }
+      ]
+    }
+  ], 'week', { from: '2026-11-23', to: '2026-11-29' });
+
+  assert.deepEqual(digest.media, {
+    total: 4,
+    movies: 1,
+    books: 2,
+    tracks: 1,
+    averageRating: 4.3,
+    highlights: [
+      { title: 'Ещё книга', subtitle: 'Автор', type: 'book', coverUrl: null, rating: 5 },
+      { title: 'Книга', subtitle: 'Автор', type: 'book', coverUrl: 'https://example.test/book.jpg', rating: 5 },
+      { title: 'Фильм', subtitle: 'Режиссёр', type: 'movie', coverUrl: 'https://example.test/movie.jpg', rating: 4 },
+      { title: 'Трек', subtitle: 'Исполнитель', type: 'track', coverUrl: null, rating: 3 }
+    ],
+    topSubtitles: [{ name: 'Автор', count: 2 }]
+  });
+  assert.match(digest.summary, /фильмов — 1, книг — 2, треков — 1/);
+});
+
+test('digest returns empty media stats and does not append media text when there is no media', () => {
+  const digest = summarizeEntries([{
+    date: '2026-11-23',
+    diary: null,
+    tags: [],
+    mediaItems: null
+  }], 'week', { from: '2026-11-23', to: '2026-11-29' });
+
+  assert.deepEqual(digest.media, {
+    total: 0,
+    movies: 0,
+    books: 0,
+    tracks: 0,
+    averageRating: null,
+    highlights: [],
+    topSubtitles: []
+  });
+  assert.equal(digest.summary.includes('В медиатеке отмечено'), false);
 });
 
 test('entry dates are limited to today and the previous ten years', () => {
@@ -144,6 +222,29 @@ test('entry media validates supported types and ratings', async () => {
     title: 'Invalid rating',
     rating: 6
   }).validate());
+});
+
+test('only entries with media may omit their title and content', () => {
+  const mediaMark = {
+    title: '',
+    content: '',
+    mediaItems: [{ type: 'movie', title: 'Фильм' }]
+  };
+  assert.equal(validateEntryData(mediaMark), null);
+  assert.equal(validateEntryData({ content: '', mediaItems: [{ type: 'movie', title: 'Фильм' }] }), null);
+  assert.notEqual(validateEntryData({ title: '', content: '', mediaItems: [] }), null);
+  assert.notEqual(validateEntryData({ title: '', content: '' }), null);
+  assert.equal(validateEntryData({ title: null, content: '', mediaItems: [{ type: 'movie', title: 'Фильм' }] }), 'Field "title" must be a string');
+  assert.equal(validateEntryData({ title: '', content: null, mediaItems: [{ type: 'movie', title: 'Фильм' }] }), 'Field "content" must be a string');
+  assert.equal(Entry.build().title, '');
+  assert.equal(Entry.build().content, '');
+});
+
+test('empty media-mark titles have readable fallbacks', () => {
+  const entry = { title: '', mediaItems: [{ type: 'movie', title: 'Фильм' }] };
+  assert.equal(getEntryDisplayTitle(entry), 'Фильм');
+  assert.equal(getMindMapDisplayTitle(entry), '🎬 Фильм');
+  assert.equal(getEntryDisplayTitle({ title: '', mediaItems: [] }), 'Отметка дня');
 });
 
 test('entries use Sequelize soft deletion', () => {

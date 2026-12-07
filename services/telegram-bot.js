@@ -1,9 +1,9 @@
-const { Telegraf } = require('telegraf');
+const { Telegraf, Markup } = require('telegraf');
 const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { Op } = require('sequelize');
-const { Entry, Photo, Tag, User } = require('../models');
+const { Entry, EntryMedia, Photo, Tag, User, sequelize } = require('../models');
 const { choosePrompt } = require('./reflection-question');
 const {
   saveTelegramLog,
@@ -16,6 +16,8 @@ const { getDigest } = require('./digest');
 const createMediaGroupBuffer = require('./telegram-media-groups');
 const { parseTelegramEntryInput } = require('./telegram-entry-input');
 const { getEntryDateBounds } = require('./entry-date');
+const { searchMedia } = require('./media-search');
+const createMediaSelectionStore = require('./telegram-media-selection');
 const emitEntryEvent = require('../realtime/entry-events');
 const logActivity = require('./activity-log');
 
@@ -23,6 +25,67 @@ const uploadDirectory = path.join(__dirname, '..', 'uploads');
 const maximumPhotoSize = 5 * 1024 * 1024;
 const dailySent = new Set();
 const weeklyDigestsSent = new Set();
+const mediaSelections = createMediaSelectionStore();
+
+function getTelegramHelp() {
+  return [
+    'Быстрые команды дневника 🌿',
+    '/entry [ГГГГ-ММ-ДД] #тег Текст — добавить заметку',
+    '/movie или /film Название — добавить фильм',
+    '/book Название — добавить книгу',
+    '/song, /music или /track Название — добавить песню',
+    '/digest — итоги недели',
+    'Можно прислать обычный текст или фото с подписью — это тоже станет записью.',
+    'Дату можно указать за последние 10 лет, не позже сегодняшнего дня.'
+  ].join('\n');
+}
+
+function formatMediaResult(item, index) {
+  const details = [item.subtitle, item.year].filter(Boolean).join(' · ');
+  return `${index + 1}. ${item.title}${details ? ` — ${details}` : ''}`;
+}
+
+async function saveTelegramMedia(user, item, rating, io) {
+  const icon = item.type === 'movie' ? '🎬' : item.type === 'book' ? '📚' : '🎵';
+  const displayTitle = `${icon} ${item.title}`;
+  const ratingText = rating ? `\nОценка: ${'★'.repeat(rating)}` : '';
+  const entry = await sequelize.transaction(async (transaction) => {
+    const newEntry = await Entry.create({
+      userId: user.id,
+      title: '',
+      content: '',
+      date: todayDate(),
+      isPrivate: true
+    }, { transaction });
+    await EntryMedia.create({
+      entryId: newEntry.id,
+      type: item.type,
+      externalId: item.externalId || null,
+      title: item.title,
+      subtitle: item.subtitle || null,
+      year: item.year || null,
+      coverUrl: item.coverUrl || null,
+      previewUrl: item.previewUrl || null,
+      rating
+    }, { transaction });
+    return newEntry;
+  });
+
+  await logActivity({
+    userId: user.id,
+    action: 'created',
+    entryId: entry.id,
+    meta: { title: displayTitle, mediaType: item.type, rating }
+  });
+  await saveTelegramLog({
+    userId: user.id,
+    type: 'answer',
+    answer: `${displayTitle}${ratingText}`,
+    messageId: null
+  });
+  emitEntryEvent({ user: { id: user.id } }, 'entry:created', entry.id, io);
+  return { entry, title: displayTitle };
+}
 
 function todayDate() {
   return getEntryDateBounds().max;
@@ -241,7 +304,9 @@ function startTelegramBot(io, token = process.env.TELEGRAM_BOT_TOKEN) {
     const message = context.message;
     const code = context.startPayload;
     if (!code) {
-      await context.reply('Чтобы подключить аккаунт, отправьте код из профиля дневника командой /start <код>.');
+      await context.reply(
+        `Чтобы подключить аккаунт, отправьте код из профиля командой /start <код>.\n\n${getTelegramHelp()}`
+      );
       return;
     }
     const user = await User.findOne({
@@ -255,7 +320,123 @@ function startTelegramBot(io, token = process.env.TELEGRAM_BOT_TOKEN) {
     user.telegramLinkCode = null;
     user.telegramLinkExpiresAt = null;
     await user.save();
-    await context.reply('Аккаунт дневника подключён. Теперь можно присылать записи и отвечать на вопросы дня.');
+    await context.reply(`Аккаунт дневника подключён 🌿\n\n${getTelegramHelp()}`);
+  });
+
+  for (const [type, commands] of [
+    ['movie', ['movie', 'film']],
+    ['book', ['book']],
+    ['track', ['song', 'music', 'track']]
+  ]) {
+    for (const command of commands) {
+      bot.command(command, async (context) => {
+        const query = context.message.text.replace(/^\/\w+(?:@\S+)?\s*/, '').trim();
+        if (!query) {
+          const example = type === 'movie' ? '/movie Интерстеллар' : type === 'book' ? '/book Мастер и Маргарита' : '/song название песни';
+          await context.reply(`Напишите название после команды, например: ${example}`);
+          return;
+        }
+
+        const user = await User.findOne({ where: { telegramChatId: String(context.chat.id) } });
+        if (!user) {
+          await context.reply('Сначала подключите Telegram в профиле дневника.');
+          return;
+        }
+
+        let results;
+        try {
+          results = (await searchMedia(type, query)).slice(0, 5);
+        } catch (error) {
+          console.error(`Telegram ${type} search failed: ${error.message}`);
+          await context.reply('Не удалось выполнить поиск. Попробуйте ещё раз позже.');
+          return;
+        }
+        if (!results.length) {
+          await context.reply('Ничего не нашлось. Попробуйте уточнить название.');
+          return;
+        }
+
+        const keyboard = Markup.inlineKeyboard([
+          ...results.map((item, index) => [
+            Markup.button.callback(String(index + 1), `media_pick:${index}`)
+          ]),
+          [Markup.button.callback('Отмена', 'media_cancel')]
+        ]);
+        const sentMessage = await context.reply(
+          `Выберите ${type === 'movie' ? 'фильм' : type === 'book' ? 'книгу' : 'песню'}:\n\n${results.map(formatMediaResult).join('\n')}`,
+          keyboard
+        );
+        mediaSelections.save(context.chat.id, sentMessage.message_id, user.id, results);
+      });
+    }
+  }
+
+  bot.action(/^media_(?:pick:\d|cancel|rate:(?:none|[1-5]))$/, async (context) => {
+    const callback = context.callbackQuery;
+    const message = callback.message;
+    if (!message) {
+      await context.answerCbQuery('Не удалось найти сообщение с результатами.');
+      return;
+    }
+    const user = await User.findOne({ where: { telegramChatId: String(callback.from.id) } });
+    if (!user) {
+      await context.answerCbQuery('Сначала подключите Telegram в профиле дневника.');
+      return;
+    }
+
+    const key = `${message.chat.id}:${message.message_id}`;
+    let result;
+    try {
+      result = await mediaSelections.handleCallback(
+        key,
+        user.id,
+        callback.data,
+        (item, rating) => saveTelegramMedia(user, item, rating, io)
+      );
+    } catch (error) {
+      console.error(`Unable to save Telegram media selection: ${error.message}`);
+      await context.answerCbQuery('Не удалось сохранить. Попробуйте выбрать ещё раз.');
+      return;
+    }
+
+    if (result.status === 'expired') {
+      await context.answerCbQuery('Список устарел. Повторите поиск.');
+      return;
+    }
+    if (result.status === 'invalid') {
+      await context.answerCbQuery('Выбор недоступен.');
+      return;
+    }
+    if (result.status === 'cancelled') {
+      await context.answerCbQuery('Поиск отменён.');
+      await context.editMessageText('Добавление отменено.');
+      return;
+    }
+    if (result.status === 'rating') {
+      await context.answerCbQuery();
+      await context.editMessageText(
+        `Оцените «${result.item.title}» или пропустите оценку:`,
+        Markup.inlineKeyboard([
+          [1, 2, 3, 4, 5].map((rating) => Markup.button.callback(`⭐ ${rating}`, `media_rate:${rating}`)),
+          [Markup.button.callback('Без оценки', 'media_rate:none')]
+        ])
+      );
+      return;
+    }
+    if (result.status === 'saving') {
+      await context.answerCbQuery('Сохраняю запись…');
+      return;
+    }
+
+    await context.answerCbQuery('Сохранено в дневник.');
+    await context.editMessageText(`Добавлено в дневник: ${result.title}`);
+    if (result.item.type === 'track' && result.item.previewUrl) {
+      try {
+        await context.replyWithAudio(result.item.previewUrl, { caption: 'Фрагмент песни' });
+      } catch (error) {
+        console.error(`Unable to send Telegram audio preview: ${error.message}`);
+      }
+    }
   });
 
   bot.command('digest', async (context) => {
@@ -283,14 +464,7 @@ function startTelegramBot(io, token = process.env.TELEGRAM_BOT_TOKEN) {
     }
   });
 
-  bot.help(async (context) => {
-    await context.reply(
-      'Запись: /entry [ГГГГ-ММ-ДД] #тег1 #тег2 текст\n' +
-      'Пример: /entry 2026-12-01 #учёба #экзамен Повторила конспект\n' +
-      'Без даты запись сохранится за сегодня. Для фото укажите дату и теги в подписи.\n' +
-      'Допустимы даты за последние 10 лет и не позже сегодняшнего дня.'
-    );
-  });
+  bot.help((context) => context.reply(getTelegramHelp()));
 
   bot.on('message', async (context) => {
     const message = context.message;
@@ -316,6 +490,7 @@ function startTelegramBot(io, token = process.env.TELEGRAM_BOT_TOKEN) {
   // Telegram polling continues independently from the PostgreSQL API.
   const scheduler = setInterval(async () => {
     try {
+      mediaSelections.removeExpired();
       await sendDailyQuestions(bot);
       await sendWeeklyDigests(bot);
     } catch (error) {

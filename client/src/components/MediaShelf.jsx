@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { getErrorMessage, getMediaLibrary } from '../api.js'
+import { getEntryDisplayTitle } from '../utils/mediaDisplay.js'
 import MediaAttachmentCard from './MediaAttachmentCard.jsx'
 
 const filters = [
@@ -13,7 +14,7 @@ function formatDate(value) {
   return new Intl.DateTimeFormat('ru-RU').format(new Date(`${value}T00:00:00`))
 }
 
-function MediaShelf({ onSelectEntry }) {
+function MediaShelf({ refreshKey, onSelectEntry, onCreateMedia }) {
   const [type, setType] = useState('')
   const [result, setResult] = useState({ type: '', items: [], error: '', loading: true })
 
@@ -27,7 +28,7 @@ function MediaShelf({ onSelectEntry }) {
         if (isCurrent) setResult({ type, items: [], error: getErrorMessage(requestError), loading: false })
       })
     return () => { isCurrent = false }
-  }, [type])
+  }, [refreshKey, type])
 
   const isCurrentType = result.type === type
   const items = isCurrentType ? result.items : []
@@ -42,7 +43,10 @@ function MediaShelf({ onSelectEntry }) {
           <h2 id="media-shelf-heading">Медиатека</h2>
           <p>Фильмы, книги и музыка, сохранённые в твоих записях.</p>
         </div>
-        <div className="media-shelf-count">{items.length} {items.length === 1 ? 'элемент' : 'элементов'}</div>
+        <div className="media-shelf-tools">
+          <div className="media-shelf-count">{items.length} {items.length === 1 ? 'элемент' : 'элементов'}</div>
+          <button className="button button-secondary" type="button" onClick={onCreateMedia}>+ Медиа-отметка</button>
+        </div>
       </header>
       <div className="media-shelf-filters" role="group" aria-label="Фильтр медиатеки">
         {filters.map(([value, label]) => (
@@ -62,7 +66,7 @@ function MediaShelf({ onSelectEntry }) {
         <div className="media-shelf-empty">
           <span aria-hidden="true">✦</span>
           <strong>На полке пока пусто</strong>
-          <p>Добавь фильм, книгу или песню к записи — они появятся здесь.</p>
+          <p>Создай медиа-отметку или добавь медиа к обычной записи — они появятся здесь.</p>
         </div>
       ) : (
         <div className="media-shelf-grid">
@@ -71,7 +75,9 @@ function MediaShelf({ onSelectEntry }) {
               <MediaAttachmentCard item={item} />
               <div className="media-shelf-entry">
                 <span>{formatDate(item.entry.date)}</span>
-                <strong title={item.entry.title}>{item.entry.title}</strong>
+                <strong title={getEntryDisplayTitle({ title: item.entry.title, mediaItems: [item] })}>
+                  {getEntryDisplayTitle({ title: item.entry.title, mediaItems: [item] })}
+                </strong>
               </div>
               <button className="text-button media-shelf-open" type="button" onClick={() => onSelectEntry(item.entry.id)}>
                 Открыть запись →

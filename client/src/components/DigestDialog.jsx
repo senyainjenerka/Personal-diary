@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchDigest, getErrorMessage } from '../api.js'
+import { getMediaIcon } from '../utils/mediaDisplay.js'
 
 const moods = [
   ['happy', 'Радостное', '#e7a94b'],
@@ -50,7 +51,14 @@ function DigestDialog({ onClose }) {
   const error = isCurrentPeriod ? result.error : ''
   const isLoading = !isCurrentPeriod || result.isLoading
   const moodTotal = digest ? Object.values(digest.moods).reduce((sum, count) => sum + count, 0) : 0
-  const mediaTotal = digest ? Object.values(digest.mediaCounts || {}).reduce((sum, count) => sum + count, 0) : 0
+  const media = digest?.media ?? {
+    total: Object.values(digest?.mediaCounts || {}).reduce((sum, count) => sum + count, 0),
+    movies: digest?.mediaCounts?.movie || 0,
+    books: digest?.mediaCounts?.book || 0,
+    tracks: digest?.mediaCounts?.track || 0,
+    averageRating: null,
+    highlights: []
+  }
   const activeDays = digest?.dailyCounts?.filter((day) => day.count > 0).length ?? 0
   const activityMaximum = Math.max(...(digest?.dailyCounts ?? []).map((day) => day.count), 1)
 
@@ -104,10 +112,11 @@ function DigestDialog({ onClose }) {
                 <strong>{digest.tagCount ?? digest.tags.length}</strong>
                 <small>тем и идей</small>
               </article>
-              <article className="digest-metric">
-                <span>Медиамоменты</span>
-                <strong>{mediaTotal}</strong>
-                <small>фильмов, книг и песен</small>
+              <article className="digest-metric digest-total-card">
+                <span>Медиатека</span>
+                <strong>{media.total}</strong>
+                <small>отметок за период</small>
+                {media.averageRating != null && <span className="digest-total-rating">★ {media.averageRating}</span>}
               </article>
             </div>
 
@@ -167,19 +176,29 @@ function DigestDialog({ onClose }) {
                 emptyText="Теги пока не встречались."
                 color="rose"
               />
-              <section className="digest-panel digest-media-panel">
-                <div className="digest-panel-heading">
-                  <div><span className="digest-eyebrow">САУНДТРЕК И ИСТОРИИ</span><h3>Медиамоменты</h3></div>
-                </div>
-                {mediaTotal ? (
-                  <ul>
-                    <li>🎬 Фильмы <strong>{digest.mediaCounts.movie}</strong></li>
-                    <li>📚 Книги <strong>{digest.mediaCounts.book}</strong></li>
-                    <li>🎵 Песни <strong>{digest.mediaCounts.track}</strong></li>
-                  </ul>
-                ) : <p className="digest-empty">Медиа к записям за этот период не добавлялись.</p>}
-              </section>
+              <DigestChart
+                title="Медиатека"
+                items={[
+                  { label: 'Фильмы', count: media.movies, icon: '🎬' },
+                  { label: 'Книги', count: media.books, icon: '📚' },
+                  { label: 'Треки дня', count: media.tracks, icon: '🎵' }
+                ]}
+                emptyText="Фильмы, книги и треки за период ещё не добавлялись."
+              />
             </div>
+
+            {media.highlights?.length > 0 && (
+              <section className="digest-highlights">
+                <div className="digest-panel-heading">
+                  <div><span className="digest-eyebrow">ЛИЧНАЯ ПОЛКА</span><h3>Запомнилось за период</h3></div>
+                </div>
+                <div className="digest-highlight-list">
+                  {media.highlights.map((item, index) => (
+                    <DigestHighlight key={`${item.type}-${item.title}-${index}`} item={item} />
+                  ))}
+                </div>
+              </section>
+            )}
 
             <section className="digest-summary">
               <span aria-hidden="true">❝</span>
@@ -189,6 +208,54 @@ function DigestDialog({ onClose }) {
         )}
       </section>
     </div>
+  )
+}
+
+function DigestChart({ title, items, emptyText }) {
+  const maximum = Math.max(...items.map((item) => item.count), 1)
+  const hasItems = items.some((item) => item.count > 0)
+
+  return (
+    <section className="digest-panel digest-chart">
+      <div className="digest-panel-heading">
+        <div><span className="digest-eyebrow">САУНДТРЕК И ИСТОРИИ</span><h3>{title}</h3></div>
+      </div>
+      {hasItems ? (
+        <ul className="digest-chart-list">
+          {items.map((item) => (
+            <li key={item.label}>
+              <span className="digest-chart-label"><span aria-hidden="true">{item.icon}</span>{item.label}</span>
+              <span className="digest-chart-track"><span style={{ width: `${(item.count / maximum) * 100}%` }} /></span>
+              <strong>{item.count}</strong>
+            </li>
+          ))}
+        </ul>
+      ) : <p className="digest-empty">{emptyText}</p>}
+    </section>
+  )
+}
+
+function DigestHighlight({ item }) {
+  const [imageFailed, setImageFailed] = useState(false)
+
+  return (
+    <article className="digest-highlight-card">
+      {item.coverUrl && !imageFailed ? (
+        <img
+          src={item.coverUrl}
+          alt=""
+          referrerPolicy="no-referrer"
+          onError={() => setImageFailed(true)}
+        />
+      ) : (
+        <span className="digest-highlight-cover-placeholder" aria-hidden="true">{getMediaIcon(item.type)}</span>
+      )}
+      <div className="digest-highlight-info">
+        <strong>{item.title}</strong>
+        <span>{[item.subtitle, item.year].filter(Boolean).join(' · ') || item.type}</span>
+        {item.rating && <span className="digest-highlight-rating" aria-label={`Оценка: ${item.rating} из 5`}>{'★'.repeat(item.rating)}</span>}
+      </div>
+    </article>
   )
 }
 

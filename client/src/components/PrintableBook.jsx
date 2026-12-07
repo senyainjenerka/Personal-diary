@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchExportEntries, fileUrl, getErrorMessage } from '../api.js'
+import { getEntryDisplayTitle } from '../utils/mediaDisplay.js'
 
 function PrintableBook({ diaries }) {
   const [from, setFrom] = useState('')
@@ -77,9 +78,9 @@ function PrintableBook({ diaries }) {
           {book.entries.map((entry) => (
             <article className="print-entry" key={entry.id}>
               <time dateTime={entry.date}>{entry.date}</time>
-              <h2>{entry.title}</h2>
+              <h2>{getEntryDisplayTitle(entry)}</h2>
               {entry.mood && <span className="mood-stamp">{entry.mood}</span>}
-              <p>{entry.content}</p>
+              {entry.content && <p>{entry.content}</p>}
               {entry.tags.length > 0 && <p>{entry.tags.map((tag) => `#${tag}`).join(' ')}</p>}
               {entry.mediaItems?.length > 0 && (
                 <p className="print-media-items">

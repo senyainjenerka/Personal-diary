@@ -60,31 +60,33 @@ function WritingCalendar({ data = [], month, onMonthChange, onSelectDate }) {
           </button>
         </div>
       </div>
-      <div className="calendar-month-grid" role="group" aria-label={`Записи за ${monthName}`}>
-        {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((weekday) => (
-          <span className="calendar-weekday" key={weekday}>{weekday}</span>
-        ))}
-        {days.map(({ key, day }) => {
-          if (day === null) return <span className="calendar-day-empty" key={key} aria-hidden="true" />
-          const date = dateKey(year, monthIndex - 1, day)
-          const count = counts.get(date) ?? 0
-          const isFuture = date > today
-          return (
-            <button
-              className={`calendar-month-day${count ? ' has-entries' : ''}`}
-              key={key}
-              type="button"
-              disabled={isFuture}
-              title={`${date}: ${count} ${count === 1 ? 'запись' : 'записей'}`}
-              aria-label={`${date}: ${count} ${count === 1 ? 'запись' : 'записей'}`}
-              data-level={Math.min(count, 4)}
-              onClick={() => onSelectDate(date)}
-            >
-              <span>{day}</span>
-              {count > 0 && <small>{count}</small>}
-            </button>
-          )
-        })}
+      <div className="calendar-month-scroll">
+        <div className="calendar-month-grid" role="group" aria-label={`Записи за ${monthName}`}>
+          {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((weekday) => (
+            <span className="calendar-weekday" key={weekday}>{weekday}</span>
+          ))}
+          {days.map(({ key, day }) => {
+            if (day === null) return <span className="calendar-day-empty" key={key} aria-hidden="true" />
+            const date = dateKey(year, monthIndex - 1, day)
+            const count = counts.get(date) ?? 0
+            const isFuture = date > today
+            return (
+              <button
+                className={`calendar-month-day${count ? ' has-entries' : ''}`}
+                key={key}
+                type="button"
+                disabled={isFuture}
+                title={`${date}: ${count} ${count === 1 ? 'запись' : 'записей'}`}
+                aria-label={`${date}: ${count} ${count === 1 ? 'запись' : 'записей'}`}
+                data-level={Math.min(count, 4)}
+                onClick={() => onSelectDate(date)}
+              >
+                <span>{day}</span>
+                {count > 0 && <small>{count}</small>}
+              </button>
+            )
+          })}
+        </div>
       </div>
       <p className="calendar-hint">Нажми на день, чтобы открыть записи за него.</p>
     </section>

@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { fetchRevisions, getErrorMessage, restoreRevision } from '../api.js'
+import { getEntryDisplayTitle } from '../utils/mediaDisplay.js'
 
-function EntryHistoryDialog({ entryId, onClose, onRestored }) {
+function EntryHistoryDialog({ entryId, entry, onClose, onRestored }) {
   const [revisions, setRevisions] = useState([])
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
@@ -39,9 +40,9 @@ function EntryHistoryDialog({ entryId, onClose, onRestored }) {
           {revisions.map((revision) => (
             <article className="revision-card" key={revision.id}>
               <time dateTime={revision.createdAt}>{new Date(revision.createdAt).toLocaleString('ru-RU')}</time>
-              <h3>{revision.title}</h3>
+              <h3>{revision.title || getEntryDisplayTitle({ mediaItems: entry?.mediaItems })}</h3>
               {revision.mood && <span className="mood-stamp">{revision.mood}</span>}
-              <p className="entry-content">{revision.content}</p>
+              {revision.content && <p className="entry-content">{revision.content}</p>}
               <button className="text-button" type="button" onClick={() => restore(revision.id)}>
                 Откатиться к этой версии
               </button>

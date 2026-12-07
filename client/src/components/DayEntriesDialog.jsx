@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { fetchEntries, getErrorMessage } from '../api.js'
+import { getEntryDisplayTitle, getMediaActionLabel, getMediaIcon } from '../utils/mediaDisplay.js'
 import PhotoGallery from './PhotoGallery.jsx'
+import MediaAttachmentCard from './MediaAttachmentCard.jsx'
 
 function DayEntriesDialog({ date, onClose }) {
   const [entries, setEntries] = useState([])
@@ -56,11 +58,18 @@ function DayEntriesDialog({ date, onClose }) {
         {total > entries.length && <p className="field-hint">Показаны первые {entries.length} из {total} записей за этот день.</p>}
         <div className="day-entries-list">
           {entries.map((entry) => (
-            <article className="day-entry-card" key={entry.id}>
-              <h3>{entry.title}</h3>
-              <p>{entry.content}</p>
+            <article className="day-entry-card" key={entry.id} aria-label={getEntryDisplayTitle(entry)}>
+              {entry.title
+                ? <h3>{entry.title}</h3>
+                : entry.mediaItems?.length > 0
+                  ? <span className="media-log-action">{getMediaIcon(entry.mediaItems[0].type)} {getMediaActionLabel(entry.mediaItems[0].type)}</span>
+                  : <h3>Отметка дня</h3>}
+              {entry.content && <p>{entry.content}</p>}
               {entry.mood && <span className="mood-stamp">{entry.mood}</span>}
-              <PhotoGallery photos={entry.photos} title={entry.title} />
+              <PhotoGallery photos={entry.photos} title={getEntryDisplayTitle(entry)} />
+              {entry.mediaItems?.map((item) => (
+                <MediaAttachmentCard item={item} key={item.id ?? `${item.type}-${item.externalId}`} />
+              ))}
             </article>
           ))}
         </div>

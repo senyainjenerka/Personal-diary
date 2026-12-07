@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import PhotoGallery from './PhotoGallery.jsx'
 import MediaAttachmentCard from './MediaAttachmentCard.jsx'
+import { getEntryDisplayTitle, getMediaActionLabel, getMediaIcon } from '../utils/mediaDisplay.js'
 
 const moodLabels = {
   happy: 'радостно',
@@ -49,6 +50,8 @@ function highlightText(text, query) {
 
 function EntryItem({ id, entry, search, isHighlighted, onEdit, onDelete, onToggleBookmark, onHistory }) {
   const formattedDate = formatDate(entry.date)
+  const isMediaLog = !entry.title && entry.mediaItems?.length > 0
+  const mediaItem = entry.mediaItems?.[0]
 
   return (
     <article
@@ -71,29 +74,56 @@ function EntryItem({ id, entry, search, isHighlighted, onEdit, onDelete, onToggl
         )}
       </div>
       <div className="entry-body">
-        <div className="entry-heading">
-          <h3>{highlightText(entry.title, search)}</h3>
-          <div className="entry-heading-badges">
-            {entry._pending && <span className="pending-stamp" role="status">Сохраняется…</span>}
-            {entry.isPrivate && <span className="private-stamp">ЛИЧНОЕ</span>}
-          </div>
+        <div className="entry-mobile-meta">
+          <time className="entry-date" dateTime={entry.date}>
+            <span>{formattedDate.weekday}</span>
+            <span>{formattedDate.date}</span>
+          </time>
+          {entry.mood && (
+            <span
+              className="mood-dot"
+              title={moodLabels[entry.mood] ?? entry.mood}
+              style={{ background: moodColors[entry.mood] ?? '#cfd6cd' }}
+            />
+          )}
+          {entry.isPrivate && <span className="private-stamp">ЛИЧНОЕ</span>}
+          {entry._pending && <span className="pending-stamp" role="status">Сохраняется…</span>}
         </div>
+        {!isMediaLog && (
+          <div className="entry-heading">
+            <h3>{highlightText(entry.title, search)}</h3>
+            <div className="entry-heading-badges">
+              {entry._pending && <span className="pending-stamp" role="status">Сохраняется…</span>}
+              {entry.isPrivate && <span className="private-stamp">ЛИЧНОЕ</span>}
+            </div>
+          </div>
+        )}
         <div className="entry-stamps">
           {entry.diary && <span className="mood-stamp">{entry.diary.icon} {entry.diary.name}</span>}
           {entry.mood && <span className="mood-stamp">{moodLabels[entry.mood] ?? entry.mood}</span>}
           {entry.location && <span className="entry-location">{entry.location}</span>}
         </div>
-        <p className="entry-content">{highlightText(entry.content, search)}</p>
-        {entry.tags.length > 0 && (
-          <p className="tag-list" aria-label="Теги">
-            {entry.tags.map((tag, index) => <span className="tag-text" key={`${tag}-${index}`}>#{tag}</span>)}
-          </p>
-        )}
-        <PhotoGallery photos={entry.photos} title={entry.title} />
-        {entry.mediaItems?.length > 0 && (
-          <div className="entry-media-list" aria-label="Фильмы, книги и музыка">
-            {entry.mediaItems.map((item) => <MediaAttachmentCard item={item} key={item.id ?? `${item.type}-${item.externalId}`} />)}
-          </div>
+        {isMediaLog ? (
+          <section className="media-log-panel" aria-label="Медиа-отметка">
+            <span className="media-log-action">{getMediaIcon(mediaItem.type)} {getMediaActionLabel(mediaItem.type)}</span>
+            <MediaAttachmentCard item={mediaItem} />
+            {entry.content?.trim() && <p className="media-log-comment">{entry.content}</p>}
+          </section>
+        ) : (
+          <>
+            {entry.content && <p className="entry-content">{highlightText(entry.content, search)}</p>}
+            {entry.tags.length > 0 && (
+              <p className="tag-list" aria-label="Теги">
+                {entry.tags.map((tag, index) => <span className="tag-text" key={`${tag}-${index}`}>#{tag}</span>)}
+              </p>
+            )}
+            <PhotoGallery photos={entry.photos} title={getEntryDisplayTitle(entry)} />
+            {entry.mediaItems?.length > 0 && (
+              <div className="entry-media-list" aria-label="Фильмы, книги и музыка">
+                {entry.mediaItems.map((item) => <MediaAttachmentCard item={item} key={item.id ?? `${item.type}-${item.externalId}`} />)}
+              </div>
+            )}
+          </>
         )}
         <div className="entry-actions">
           <button className="text-button" type="button" onClick={() => onToggleBookmark(entry.id)} disabled={entry._pending}>

@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchMindMap, getErrorMessage } from '../api.js'
+import { getEntryDisplayTitle } from '../utils/mediaDisplay.js'
 
 const width = 1220
 const columnDefinitions = [
@@ -25,12 +26,18 @@ function MindMap() {
   const [selectedId, setSelectedId] = useState('')
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const dragging = useRef(null)
 
   useEffect(() => {
     let isCurrent = true
     fetchMindMap()
       .then((result) => {
-        if (isCurrent) setEntries(result)
+        if (isCurrent) setEntries(result.map((entry) => ({
+          ...entry,
+          title: entry.title || entry.displayTitle || getEntryDisplayTitle(entry),
+        })))
       })
       .catch((requestError) => {
         if (isCurrent) setError(getErrorMessage(requestError))
@@ -93,6 +100,26 @@ function MindMap() {
     }
   }
 
+  function startPan(event) {
+    if (event.target.closest('[role="button"]')) return
+    dragging.current = { pointerId: event.pointerId, x: event.clientX, y: event.clientY }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function movePan(event) {
+    if (!dragging.current || dragging.current.pointerId !== event.pointerId) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    setPan((current) => ({
+      x: current.x + (event.clientX - dragging.current.x) * width / bounds.width,
+      y: current.y + (event.clientY - dragging.current.y) * graph.height / bounds.height,
+    }))
+    dragging.current = { ...dragging.current, x: event.clientX, y: event.clientY }
+  }
+
+  function stopPan(event) {
+    if (dragging.current?.pointerId === event.pointerId) dragging.current = null
+  }
+
   if (isLoading) return <p className="loading-state" role="status">Собираю связи…</p>
   if (error) return <p className="form-error" role="alert">{error}</p>
   if (!entries.length) return <p className="empty-state">Добавьте записи, чтобы увидеть карту связей.</p>
@@ -102,12 +129,17 @@ function MindMap() {
       <div className="mind-map-toolbar">
         <div>
           <span className="digest-eyebrow">ТВОИ ИСТОРИИ И ИХ СВЯЗИ</span>
-          <p>Выбери узел, чтобы увидеть связанные записи. Карта прокручивается по горизонтали.</p>
+          <p>Выбери узел, чтобы увидеть записи, или перетаскивай карту.</p>
         </div>
         <div className="mind-map-legend" aria-label="Обозначения">
           {columnDefinitions.map((column) => <span className={`legend-${column.type}`} key={column.type}>{column.title}</span>)}
           <span className="legend-entry">Записи</span>
         </div>
+      </div>
+      <div className="mind-map-controls" aria-label="Управление картой">
+        <button className="button button-secondary" type="button" onClick={() => setZoom((value) => Math.min(2, value + 0.2))} aria-label="Увеличить карту">+</button>
+        <button className="button button-secondary" type="button" onClick={() => setZoom((value) => Math.max(0.6, value - 0.2))} aria-label="Уменьшить карту">−</button>
+        <button className="button button-secondary" type="button" onClick={() => { setZoom(1); setPan({ x: 0, y: 0 }) }}>Сбросить</button>
       </div>
       <div className="mind-map-viewport">
         <svg
@@ -115,6 +147,10 @@ function MindMap() {
           viewBox={`0 0 ${width} ${graph.height}`}
           role="group"
           aria-label="Карта связей дневника"
+          onPointerDown={startPan}
+          onPointerMove={movePan}
+          onPointerUp={stopPan}
+          onPointerCancel={stopPan}
         >
           <defs>
             <linearGradient id="mind-map-background" x1="0" x2="1" y1="0" y2="1">
@@ -126,6 +162,7 @@ function MindMap() {
             </filter>
           </defs>
           <rect x="0" y="0" width={width} height={graph.height} rx="22" fill="url(#mind-map-background)" />
+          <g transform={`translate(${pan.x} ${pan.y}) translate(${width / 2} ${graph.height / 2}) scale(${zoom}) translate(${-width / 2} ${-graph.height / 2})`}>
           {columnDefinitions.map((column) => (
             <text className="mind-map-column-title" key={column.type} x={column.x} y="40">{column.title}</text>
           ))}
@@ -212,6 +249,7 @@ function MindMap() {
               <title>{entry.title}</title>
             </g>
           ))}
+          </g>
         </svg>
       </div>
       {selectedNode && (
@@ -225,7 +263,7 @@ function MindMap() {
               <article key={entry.id}>
                 <time dateTime={entry.date}>{entry.date}</time>
                 <strong>{entry.title}</strong>
-                <p>{entry.content}</p>
+                {entry.content && <p>{entry.content}</p>}
               </article>
             ))}
           </div>

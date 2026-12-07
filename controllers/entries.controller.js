@@ -14,16 +14,37 @@ function parseId(id) {
   return Number.isInteger(parsedId) && parsedId > 0 ? parsedId : null;
 }
 
+function getEntryDisplayTitle(entry) {
+  return entry.title || entry.mediaItems?.[0]?.title || 'Отметка дня';
+}
+
+function getMindMapDisplayTitle(entry) {
+  if (entry.title) return entry.title;
+  const mediaItem = entry.mediaItems?.[0];
+  if (!mediaItem) return 'Отметка дня';
+  const icon = mediaItem.type === 'movie' ? '🎬' : mediaItem.type === 'book' ? '📚' : '🎵';
+  return `${icon} ${mediaItem.title}`;
+}
+
 function validateEntryData(data, partial = false) {
   if (!data || typeof data !== 'object' || Array.isArray(data)) {
     return 'Request body must be a JSON object';
   }
 
-  if (!partial && (typeof data.title !== 'string' || data.title.trim() === '')) {
+  const hasMediaItems = Array.isArray(data.mediaItems) && data.mediaItems.length > 0;
+  const requiresText = !partial && !hasMediaItems;
+
+  if (data.title !== undefined && typeof data.title !== 'string') {
+    return 'Field "title" must be a string';
+  }
+  if (requiresText && (typeof data.title !== 'string' || data.title.trim() === '')) {
     return 'Field "title" is required and must be a non-empty string';
   }
 
-  if (!partial && (typeof data.content !== 'string' || data.content.trim() === '')) {
+  if (data.content !== undefined && typeof data.content !== 'string') {
+    return 'Field "content" must be a string';
+  }
+  if (requiresText && (typeof data.content !== 'string' || data.content.trim() === '')) {
     return 'Field "content" is required and must be a non-empty string';
   }
 
@@ -228,7 +249,12 @@ async function createEntry(req, res, next) {
     await updateRelations(entry, req.body);
     const savedEntry = await Entry.findByPk(entry.id, { include });
     emitEntryEvent(req, 'entry:created', savedEntry.id);
-    await logActivity({ userId: req.user.id, action: 'created', entryId: savedEntry.id, meta: { title: savedEntry.title } });
+    await logActivity({
+      userId: req.user.id,
+      action: 'created',
+      entryId: savedEntry.id,
+      meta: { title: getEntryDisplayTitle(savedEntry) }
+    });
     return res.status(201).json(savedEntry);
   } catch (error) { return next(error); }
 }
@@ -271,7 +297,12 @@ async function replaceEntry(req, res, next) {
     }
     const savedEntry = await Entry.findByPk(id, { include });
     emitEntryEvent(req, 'entry:updated', savedEntry.id);
-    await logActivity({ userId: req.user.id, action: 'updated', entryId: savedEntry.id, meta: { title: savedEntry.title } });
+    await logActivity({
+      userId: req.user.id,
+      action: 'updated',
+      entryId: savedEntry.id,
+      meta: { title: getEntryDisplayTitle(savedEntry) }
+    });
     return res.json(savedEntry);
   } catch (error) { return next(error); }
 }
@@ -280,13 +311,21 @@ async function removeEntry(req, res, next) {
   const id = parseId(req.params.id);
 
   try {
-    const entry = id === null ? null : await Entry.findOne({ where: { id, userId: req.user.id }, include: [{ association: 'photos' }] });
+    const entry = id === null ? null : await Entry.findOne({
+      where: { id, userId: req.user.id },
+      include: [{ association: 'photos' }, { association: 'mediaItems' }]
+    });
     if (!entry || entry.userId !== req.user.id) {
       return res.status(404).json({ error: 'Entry not found' });
     }
     await Entry.destroy({ where: { id, userId: req.user.id } });
     emitEntryEvent(req, 'entry:deleted', id);
-    await logActivity({ userId: req.user.id, action: 'deleted', entryId: id, meta: { title: entry.title } });
+    await logActivity({
+      userId: req.user.id,
+      action: 'deleted',
+      entryId: id,
+      meta: { title: getEntryDisplayTitle(entry) }
+    });
     return res.status(200).json({ message: 'Entry deleted successfully' });
   } catch (error) { return next(error); }
 }
@@ -327,7 +366,8 @@ async function getStats(req, res, next) {
     for (const entry of entries) {
       if (entry.mood) byMood[entry.mood] = (byMood[entry.mood] || 0) + 1;
       if (entry.isPrivate) privateCount += 1;
-      if (entry.content) words += entry.content.split(/\s+/).filter(Boolean).length;
+      const content = typeof entry.content === 'string' ? entry.content : '';
+      if (content.trim()) words += content.split(/\s+/).filter(Boolean).length;
     }
 
     const startDate = `${month}-01`;
@@ -412,7 +452,12 @@ async function restoreEntry(req, res, next) {
     await entry.restore();
     const restored = await Entry.findByPk(id, { include });
     emitEntryEvent(req, 'entry:restored', id);
-    await logActivity({ userId: req.user.id, action: 'restored', entryId: id, meta: { title: restored.title } });
+    await logActivity({
+      userId: req.user.id,
+      action: 'restored',
+      entryId: id,
+      meta: { title: getEntryDisplayTitle(restored) }
+    });
     return res.json(restored);
   } catch (error) {
     return next(error);
@@ -425,14 +470,19 @@ async function forceDeleteEntry(req, res, next) {
     const entry = id === null ? null : await Entry.findOne({
       where: { id, userId: req.user.id },
       paranoid: false,
-      include: [{ association: 'photos' }]
+      include: [{ association: 'photos' }, { association: 'mediaItems' }]
     });
     if (!entry) return res.status(404).json({ error: 'Entry not found' });
     const photoUrls = entry.photos.map((photo) => photo.url);
     await entry.destroy({ force: true });
     await removeUploadedFiles(photoUrls);
     emitEntryEvent(req, 'entry:deleted', id);
-    await logActivity({ userId: req.user.id, action: 'deleted', entryId: id, meta: { permanent: true } });
+    await logActivity({
+      userId: req.user.id,
+      action: 'deleted',
+      entryId: id,
+      meta: { title: getEntryDisplayTitle(entry), permanent: true }
+    });
     return res.status(200).json({ message: 'Entry permanently deleted' });
   } catch (error) {
     return next(error);
@@ -476,7 +526,12 @@ async function restoreRevision(req, res, next) {
     });
     const updated = await Entry.findByPk(id, { include });
     emitEntryEvent(req, 'entry:updated', id);
-    await logActivity({ userId: req.user.id, action: 'updated', entryId: id, meta: { restoredRevisionId: revision.id } });
+    await logActivity({
+      userId: req.user.id,
+      action: 'updated',
+      entryId: id,
+      meta: { title: getEntryDisplayTitle(updated), restoredRevisionId: revision.id }
+    });
     return res.json(updated);
   } catch (error) {
     return next(error);
@@ -533,10 +588,17 @@ async function getMindMap(req, res, next) {
     const entries = await Entry.findAll({
       where: { userId: req.user.id },
       attributes: ['id', 'title', 'content', 'date', 'location', 'diaryId'],
-      include: [{ association: 'diary', attributes: ['id', 'name', 'icon'] }, { association: 'tags', attributes: ['id', 'name'] }],
+      include: [
+        { association: 'diary', attributes: ['id', 'name', 'icon'] },
+        { association: 'tags', attributes: ['id', 'name'] },
+        { association: 'mediaItems', attributes: ['type', 'title'] }
+      ],
       order: [['date', 'DESC']]
     });
-    return res.json(entries);
+    return res.json(entries.map((entry) => ({
+      ...entry.toJSON(),
+      displayTitle: getMindMapDisplayTitle(entry)
+    })));
   } catch (error) {
     return next(error);
   }
@@ -602,6 +664,9 @@ async function updateRelations(entry, data) {
 }
 
 module.exports = {
+  validateEntryData,
+  getEntryDisplayTitle,
+  getMindMapDisplayTitle,
   getAllEntries,
   getEntryById,
   createEntry,

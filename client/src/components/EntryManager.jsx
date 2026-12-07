@@ -28,6 +28,7 @@ import DigestDialog from './DigestDialog.jsx'
 import MindMap from './MindMap.jsx'
 import PrintableBook from './PrintableBook.jsx'
 import MediaShelf from './MediaShelf.jsx'
+import QuickMediaDialog from './QuickMediaDialog.jsx'
 
 function getToday() {
   const date = new Date()
@@ -57,6 +58,8 @@ function EntryManager() {
   const [showActivity, setShowActivity] = useState(false)
   const [showDigest, setShowDigest] = useState(false)
   const [showEntryForm, setShowEntryForm] = useState(false)
+  const [showQuickMedia, setShowQuickMedia] = useState(false)
+  const [mediaRefreshKey, setMediaRefreshKey] = useState(0)
   const [historyEntryId, setHistoryEntryId] = useState(null)
   const [actionError, setActionError] = useState('')
   const [diaries, setDiaries] = useState([])
@@ -191,6 +194,12 @@ function EntryManager() {
     void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
   }, [addEntry, editingId, refreshStats, reloadDiaries, statsMonth, updateEntry])
 
+  const saveQuickMedia = useCallback(async (entry) => {
+    await addEntry(entry, statsMonth)
+    setMediaRefreshKey((previousKey) => previousKey + 1)
+    void reloadDiaries().catch((requestError) => setActionError(getErrorMessage(requestError)))
+  }, [addEntry, reloadDiaries, statsMonth])
+
   const removeEntry = useCallback(async (id) => {
     if (!window.confirm('Переместить запись в корзину? Её можно будет восстановить.')) return
     setActionError('')
@@ -208,6 +217,7 @@ function EntryManager() {
   const selectView = useCallback((view) => {
     setActivePage('entries')
     setActiveView(view)
+    setMobileNavOpen(false)
     setFocusedEntryId(null)
     if (view === 'trash') void reloadTrash()
     setSelectedDiaryId('')
@@ -218,6 +228,7 @@ function EntryManager() {
   const selectDiary = useCallback((diary) => {
     setActivePage('entries')
     setActiveView('diary')
+    setMobileNavOpen(false)
     setFocusedEntryId(null)
     setSelectedDiaryId(String(diary.id))
     setEditingId(null)
@@ -233,6 +244,7 @@ function EntryManager() {
     setSelectedDiaryId('')
     setFocusedEntryId(entryId)
     setActivePage('entries')
+    setMobileNavOpen(false)
   }, [])
 
   async function handleToggleBookmark(id) {
@@ -331,8 +343,9 @@ function EntryManager() {
   const startCreate = useCallback((prompt = '') => {
     setEditingId(null)
     setQuestionPrompt(prompt)
+    setMobileNavOpen(false)
     setShowEntryForm(true)
-  }, [])
+  }, [setMobileNavOpen])
 
   const closeEntryForm = useCallback(() => {
     setEditingId(null)
@@ -368,7 +381,7 @@ function EntryManager() {
             className={`button button-secondary${activePage === 'entries' ? ' workspace-tab-active' : ''}`}
             type="button"
             aria-current={activePage === 'entries' ? 'page' : undefined}
-            onClick={() => setActivePage('entries')}
+            onClick={() => { setActivePage('entries'); setMobileNavOpen(false) }}
           >
             Записи
           </button>
@@ -376,7 +389,7 @@ function EntryManager() {
             className={`button button-secondary${activePage === 'insights' ? ' workspace-tab-active' : ''}`}
             type="button"
             aria-current={activePage === 'insights' ? 'page' : undefined}
-            onClick={() => setActivePage('insights')}
+            onClick={() => { setActivePage('insights'); setMobileNavOpen(false) }}
           >
             Статистика и PDF
           </button>
@@ -384,7 +397,7 @@ function EntryManager() {
             className={`button button-secondary${activePage === 'mindMap' ? ' workspace-tab-active' : ''}`}
             type="button"
             aria-current={activePage === 'mindMap' ? 'page' : undefined}
-            onClick={() => setActivePage('mindMap')}
+            onClick={() => { setActivePage('mindMap'); setMobileNavOpen(false) }}
           >
             Карта мыслей
           </button>
@@ -392,7 +405,11 @@ function EntryManager() {
 
       {activePage === 'media' ? (
           <section className="insights-page" aria-label="Медиатека">
-            <MediaShelf onSelectEntry={openMediaEntry} />
+            <MediaShelf
+              refreshKey={mediaRefreshKey}
+              onSelectEntry={openMediaEntry}
+              onCreateMedia={() => setShowQuickMedia(true)}
+            />
           </section>
       ) : activePage === 'mindMap' ? (
           <section className="insights-page" aria-labelledby="mind-map-heading">
@@ -437,7 +454,7 @@ function EntryManager() {
             aria-expanded={mobileNavOpen}
             onClick={() => setMobileNavOpen((open) => !open)}
           >
-            {mobileNavOpen ? 'Свернуть меню' : 'Открыть меню'}
+            {mobileNavOpen ? '× Свернуть разделы' : `☰ Разделы · ${heading}`}
           </button>
           <nav className="diary-navigation" aria-label="Разделы дневника">
             <h2>Быстрый доступ</h2>
@@ -456,7 +473,7 @@ function EntryManager() {
             <button type="button" className={activeView === 'questionAnswers' ? 'navigation-active' : ''} onClick={() => selectView('questionAnswers')}>
               Ответы на вопросы дня <span>{stats?.questionAnswers ?? 0}</span>
             </button>
-            <button type="button" className={activePage === 'media' ? 'navigation-active' : ''} onClick={() => setActivePage('media')}>
+            <button type="button" className={activePage === 'media' ? 'navigation-active' : ''} onClick={() => { setActivePage('media'); setMobileNavOpen(false) }}>
               🎞️ Медиатека
             </button>
             <div className="diary-navigation-heading">
@@ -544,7 +561,17 @@ function EntryManager() {
             <h2 id="entries-heading">{heading}</h2>
             <div className="list-tools">
               {activeView !== 'trash' && <span className="counter-line">Показано <strong>{entries.length}</strong> из <strong>{total}</strong></span>}
-              <button className="button button-secondary" type="button" onClick={() => startCreate()}>Новая запись</button>
+              <button className="button button-secondary desktop-new-entry-button" type="button" onClick={() => startCreate()}>Новая запись</button>
+              {activeView !== 'trash' && (
+                <button className="button button-secondary quick-media-open-button" type="button" onClick={() => setShowQuickMedia(true)}>
+                  + Медиа-отметка
+                </button>
+              )}
+              {activeView !== 'trash' && (
+                <button className="button button-primary mobile-new-entry-button" type="button" onClick={() => startCreate()}>
+                  + Новая запись
+                </button>
+              )}
               {focusedEntryId && (
                 <button className="button button-secondary" type="button" onClick={() => setFocusedEntryId(null)}>
                   Показать все записи
@@ -632,6 +659,13 @@ function EntryManager() {
           onClose={closeEntryForm}
         />
       )}
+      {showQuickMedia && (
+        <QuickMediaDialog
+          diaries={diaries}
+          onSave={saveQuickMedia}
+          onClose={() => setShowQuickMedia(false)}
+        />
+      )}
       {statsDay && <DayEntriesDialog date={statsDay} onClose={() => setStatsDay('')} />}
       {showRandomEntry && <RandomEntryOverlay onClose={() => setShowRandomEntry(false)} />}
       {showActivity && <ActivityDialog onClose={() => setShowActivity(false)} />}
@@ -639,6 +673,7 @@ function EntryManager() {
       {historyEntryId !== null && (
         <EntryHistoryDialog
           entryId={historyEntryId}
+          entry={entries.find((entry) => entry.id === historyEntryId)}
           onClose={() => setHistoryEntryId(null)}
           onRestored={handleRevisionRestored}
         />
