@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { fileUrl } from '../api.js'
 
 function PhotoGallery({ photos, title }) {
@@ -39,7 +40,7 @@ function PhotoGallery({ photos, title }) {
           </button>
         ))}
       </div>
-      {activeIndex !== null && (
+      {activeIndex !== null && createPortal(
         <div
           className="photo-lightbox"
           role="presentation"
@@ -74,7 +75,8 @@ function PhotoGallery({ photos, title }) {
               </button>
             )}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   )

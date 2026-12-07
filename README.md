@@ -101,6 +101,7 @@ npm run build
 | `GET`, `POST`, `PATCH` | `/diaries` | Список, создание и изменение области; `?archived=true` возвращает архив. |
 | `GET` | `/activity` | Последние действия пользователя из MongoDB. |
 | `GET` | `/telegram/question` | Вопрос дня для карточки сайта. |
+| `PATCH` | `/profile/email` | Сменить email после подтверждения текущим паролем (`email`, `currentPassword`). |
 | `POST` | `/profile/telegram/link` | Создать одноразовый код привязки Telegram. |
 | `POST` | `/uploads` | Загрузить фотографии. |
 

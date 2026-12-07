@@ -83,6 +83,44 @@ async function getProfile(req, res, next) {
   }
 }
 
+async function updateProfileEmail(req, res, next) {
+  const { email, currentPassword } = req.body || {};
+  if (typeof email !== 'string' || typeof currentPassword !== 'string' || !email.trim() || !currentPassword) {
+    return res.status(400).json({ error: 'Email and current password are required' });
+  }
+
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return res.status(400).json({ error: 'Email must be valid' });
+  }
+
+  try {
+    const user = await User.findByPk(req.user.id);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    if (!(await bcrypt.compare(currentPassword, user.passwordHash))) {
+      return res.status(403).json({ error: 'Current password is incorrect' });
+    }
+
+    if (normalizedEmail === user.email.toLowerCase()) {
+      return res.status(400).json({ error: 'Email is unchanged' });
+    }
+
+    if (await User.findOne({ where: { email: normalizedEmail } })) {
+      return res.status(409).json({ error: 'Email is already registered' });
+    }
+
+    user.email = normalizedEmail;
+    await user.save();
+    return res.json({ email: user.email });
+  } catch (error) {
+    if (error.name === 'SequelizeUniqueConstraintError') {
+      return res.status(409).json({ error: 'Email is already registered' });
+    }
+    return next(error);
+  }
+}
+
 async function createTelegramLink(req, res, next) {
   if (!process.env.TELEGRAM_BOT_TOKEN) {
     return res.status(503).json({ error: 'Telegram bot is not configured on this server' });
@@ -103,4 +141,4 @@ async function createTelegramLink(req, res, next) {
   }
 }
 
-module.exports = { register, login, getProfile, createTelegramLink };
+module.exports = { register, login, getProfile, updateProfileEmail, createTelegramLink };

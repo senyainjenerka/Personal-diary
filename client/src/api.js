@@ -72,10 +72,14 @@ export function getErrorMessage(error) {
   if (status === 400) {
     if (message.includes('Invalid email or password')) return 'Неверный email или пароль.'
     if (message.includes('Email is already registered')) return 'Этот email уже зарегистрирован.'
+    if (message === 'Email must be valid') return 'Введите корректный email.'
+    if (message === 'Email is unchanged') return 'Это уже ваш текущий email.'
     if (message.includes('Field "title"')) return 'Поле «Название» обязательно для заполнения.'
     return message || 'Проверьте введённые данные.'
   }
   if (status === 401) return 'Неверный email или пароль. Войдите снова.'
+  if (status === 403 && message === 'Current password is incorrect') return 'Неверный текущий пароль.'
+  if (status === 409 && message === 'Email is already registered') return 'Этот email уже используется.'
   if (status === 404) return 'Запись не найдена.'
   if (status === 423) {
     const match = message.match(/Try again after (.+)/)
@@ -105,6 +109,7 @@ export async function withRetry(operation, { retries = 3, baseDelay = 500 } = {}
 export const register = (email, password) => api.post('/auth/register', { email, password })
 export const login = (email, password) => api.post('/auth/login', { email, password })
 export const fetchProfile = () => api.get('/profile')
+export const updateProfileEmail = (email, currentPassword) => api.patch('/profile/email', { email, currentPassword })
 export const requestTelegramLink = () => api.post('/profile/telegram/link').then((response) => response.data)
 export const fetchQuestion = () => api.get('/telegram/question').then((response) => response.data)
 export const fetchDiaries = (archived = false) => api.get('/diaries', {
@@ -127,6 +132,8 @@ export function fetchEntries(params, signal) {
     total: Number.parseInt(response.headers['x-total-count'], 10) || response.data.length,
   }))
 }
+
+export const fetchEntryById = (id) => api.get(`/entries/${id}`).then((response) => toClient(response.data))
 
 export const fetchStats = (date, month) => api.get('/entries/stats', {
   params: { ...(date ? { date } : {}), ...(month ? { month } : {}) },

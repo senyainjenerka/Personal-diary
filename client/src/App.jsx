@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 import flower from './assets/flover.png'
+import AccountEmailDialog from './components/AccountEmailDialog.jsx'
 import AuthPanel from './components/AuthPanel.jsx'
 import EntryManager from './components/EntryManager.jsx'
 import TelegramLinkButton from './components/TelegramLinkButton.jsx'
@@ -11,6 +12,7 @@ function App() {
   const [user, setUser] = useState(null)
   const [authLoading, setAuthLoading] = useState(() => Boolean(window.localStorage.getItem('token')))
   const [authError, setAuthError] = useState('')
+  const [isEmailDialogOpen, setIsEmailDialogOpen] = useState(false)
 
   const handleUnauthorized = useCallback(() => {
     setUser(null)
@@ -77,7 +79,15 @@ function App() {
           <p className="header-tagline">Тихие заметки о днях, настроении и мелочах</p>
           {user && (
             <div className="account-bar">
-              <span>{user.email}</span>
+              <button
+                className="text-button account-email-button"
+                type="button"
+                aria-label={`Изменить email ${user.email}`}
+                title="Нажмите, чтобы изменить email"
+                onClick={() => setIsEmailDialogOpen(true)}
+              >
+                {user.email}
+              </button>
               <TelegramLinkButton connected={Boolean(user.telegramChatId)} />
               <button className="text-button" type="button" onClick={logout}>Выйти</button>
             </div>
@@ -96,6 +106,16 @@ function App() {
             setUser(profile)
           }} />
         </>
+      )}
+      {user && isEmailDialogOpen && (
+        <AccountEmailDialog
+          currentEmail={user.email}
+          onClose={() => setIsEmailDialogOpen(false)}
+          onEmailUpdated={(email) => {
+            setUser((currentUser) => currentUser ? { ...currentUser, email } : currentUser)
+            setIsEmailDialogOpen(false)
+          }}
+        />
       )}
       <footer className="app-footer">
         <span className="footer-flower" aria-hidden="true">❀</span>

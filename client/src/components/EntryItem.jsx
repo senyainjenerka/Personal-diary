@@ -48,7 +48,7 @@ function highlightText(text, query) {
   )
 }
 
-function EntryItem({ id, entry, search, isHighlighted, onEdit, onDelete, onToggleBookmark, onHistory }) {
+function EntryItem({ id, entry, search, isHighlighted, onEdit, onDelete, onToggleBookmark, onHistory, readOnly = false }) {
   const formattedDate = formatDate(entry.date)
   const isMediaLog = !entry.title && entry.mediaItems?.length > 0
   const mediaItem = entry.mediaItems?.[0]
@@ -125,20 +125,22 @@ function EntryItem({ id, entry, search, isHighlighted, onEdit, onDelete, onToggl
             )}
           </>
         )}
-        <div className="entry-actions">
-          <button className="text-button" type="button" onClick={() => onToggleBookmark(entry.id)} disabled={entry._pending}>
-            {entry.isBookmarked ? '★ В закладках' : '☆ В закладки'}
-          </button>
-          <button className="text-button" type="button" onClick={() => onHistory(entry.id)} disabled={entry._pending}>
-            История версий
-          </button>
-          <button className="text-button" type="button" onClick={() => onEdit(entry.id)} disabled={entry._pending}>
-            Править
-          </button>
-          <button className="text-button delete-button" type="button" onClick={() => onDelete(entry.id)} disabled={entry._pending}>
-            Удалить
-          </button>
-        </div>
+        {!readOnly && (
+          <div className="entry-actions">
+            <button className="text-button" type="button" onClick={() => onToggleBookmark(entry.id)} disabled={entry._pending}>
+              {entry.isBookmarked ? '★ В закладках' : '☆ В закладки'}
+            </button>
+            <button className="text-button" type="button" onClick={() => onHistory(entry.id)} disabled={entry._pending}>
+              История версий
+            </button>
+            <button className="text-button" type="button" onClick={() => onEdit(entry.id)} disabled={entry._pending}>
+              Править
+            </button>
+            <button className="text-button delete-button" type="button" onClick={() => onDelete(entry.id)} disabled={entry._pending}>
+              Удалить
+            </button>
+          </div>
+        )}
       </div>
     </article>
   )

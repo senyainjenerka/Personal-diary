@@ -29,6 +29,7 @@ import MindMap from './MindMap.jsx'
 import PrintableBook from './PrintableBook.jsx'
 import MediaShelf from './MediaShelf.jsx'
 import QuickMediaDialog from './QuickMediaDialog.jsx'
+import EntryDetailsDialog from './EntryDetailsDialog.jsx'
 
 function getToday() {
   const date = new Date()
@@ -46,19 +47,20 @@ function EntryManager() {
   const [sortBy, setSortBy] = useState('date-desc')
   const [mood, setMood] = useState('')
   const [tag, setTag] = useState('')
+  const [activePage, setActivePage] = useState('entries')
+  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [statsMonth, setStatsMonth] = useState(getCurrentMonth)
   const [statsDay, setStatsDay] = useState('')
-  const [activePage, setActivePage] = useState('entries')
   const [focusedEntryId, setFocusedEntryId] = useState(null)
   const [activeView, setActiveView] = useState('all')
   const [selectedDiaryId, setSelectedDiaryId] = useState('')
   const [showArchived, setShowArchived] = useState(false)
-  const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [showRandomEntry, setShowRandomEntry] = useState(false)
   const [showActivity, setShowActivity] = useState(false)
   const [showDigest, setShowDigest] = useState(false)
   const [showEntryForm, setShowEntryForm] = useState(false)
   const [showQuickMedia, setShowQuickMedia] = useState(false)
+  const [detailsEntryId, setDetailsEntryId] = useState(null)
   const [mediaRefreshKey, setMediaRefreshKey] = useState(0)
   const [historyEntryId, setHistoryEntryId] = useState(null)
   const [actionError, setActionError] = useState('')
@@ -128,6 +130,18 @@ function EntryManager() {
   const socketState = useDiarySocket(refreshDiary)
   const editingEntry = entries.find((entry) => entry.id === editingId) ?? null
   const selectedDiary = [...diaries, ...archivedDiaries].find((diary) => String(diary.id) === selectedDiaryId)
+  const quickTags = useMemo(() => {
+    const counts = new Map()
+    for (const entry of entries) {
+      for (const item of entry.tags ?? []) {
+        const name = typeof item === 'string' ? item : item.name
+        if (name) counts.set(name, (counts.get(name) || 0) + 1)
+      }
+    }
+    return [...counts].map(([name, count]) => ({ name, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 5)
+  }, [entries])
 
   useEffect(() => {
     void refreshStats(statsMonth)
@@ -223,7 +237,7 @@ function EntryManager() {
     setSelectedDiaryId('')
     setEditingId(null)
     setShowEntryForm(false)
-  }, [reloadTrash])
+  }, [reloadTrash, setMobileNavOpen, setActivePage])
 
   const selectDiary = useCallback((diary) => {
     setActivePage('entries')
@@ -233,7 +247,7 @@ function EntryManager() {
     setSelectedDiaryId(String(diary.id))
     setEditingId(null)
     setShowEntryForm(false)
-  }, [])
+  }, [setMobileNavOpen, setActivePage])
 
   const openMediaEntry = useCallback((entryId) => {
     setSearch('')
@@ -245,7 +259,7 @@ function EntryManager() {
     setFocusedEntryId(entryId)
     setActivePage('entries')
     setMobileNavOpen(false)
-  }, [])
+  }, [setActivePage, setMobileNavOpen])
 
   async function handleToggleBookmark(id) {
     setActionError('')
@@ -341,11 +355,12 @@ function EntryManager() {
   }, [])
 
   const startCreate = useCallback((prompt = '') => {
+    setActivePage('entries')
     setEditingId(null)
     setQuestionPrompt(prompt)
     setMobileNavOpen(false)
     setShowEntryForm(true)
-  }, [setMobileNavOpen])
+  }, [setActivePage, setMobileNavOpen])
 
   const closeEntryForm = useCallback(() => {
     setEditingId(null)
@@ -377,32 +392,31 @@ function EntryManager() {
   return (
     <>
       <nav className="workspace-tabs" aria-label="Страницы дневника">
-          <button
-            className={`button button-secondary${activePage === 'entries' ? ' workspace-tab-active' : ''}`}
-            type="button"
-            aria-current={activePage === 'entries' ? 'page' : undefined}
-            onClick={() => { setActivePage('entries'); setMobileNavOpen(false) }}
-          >
-            Записи
-          </button>
-          <button
-            className={`button button-secondary${activePage === 'insights' ? ' workspace-tab-active' : ''}`}
-            type="button"
-            aria-current={activePage === 'insights' ? 'page' : undefined}
-            onClick={() => { setActivePage('insights'); setMobileNavOpen(false) }}
-          >
-            Статистика и PDF
-          </button>
-          <button
-            className={`button button-secondary${activePage === 'mindMap' ? ' workspace-tab-active' : ''}`}
-            type="button"
-            aria-current={activePage === 'mindMap' ? 'page' : undefined}
-            onClick={() => { setActivePage('mindMap'); setMobileNavOpen(false) }}
-          >
-            Карта мыслей
-          </button>
+        <button
+          className={`button button-secondary${activePage === 'entries' ? ' workspace-tab-active' : ''}`}
+          type="button"
+          aria-current={activePage === 'entries' ? 'page' : undefined}
+          onClick={() => { setActivePage('entries'); setMobileNavOpen(false) }}
+        >
+          Записи
+        </button>
+        <button
+          className={`button button-secondary${activePage === 'insights' ? ' workspace-tab-active' : ''}`}
+          type="button"
+          aria-current={activePage === 'insights' ? 'page' : undefined}
+          onClick={() => { setActivePage('insights'); setMobileNavOpen(false) }}
+        >
+          Статистика и PDF
+        </button>
+        <button
+          className={`button button-secondary${activePage === 'mindMap' ? ' workspace-tab-active' : ''}`}
+          type="button"
+          aria-current={activePage === 'mindMap' ? 'page' : undefined}
+          onClick={() => { setActivePage('mindMap'); setMobileNavOpen(false) }}
+        >
+          Карта мыслей
+        </button>
       </nav>
-
       {activePage === 'media' ? (
           <section className="insights-page" aria-label="Медиатека">
             <MediaShelf
@@ -419,7 +433,7 @@ function EntryManager() {
                 <p>Связи между дневниками, тегами, местами и записями.</p>
               </div>
             </div>
-            <MindMap />
+            <MindMap onOpenEntry={setDetailsEntryId} />
           </section>
       ) : activePage === 'insights' ? (
           <section className="insights-page" aria-labelledby="insights-heading">
@@ -519,31 +533,47 @@ function EntryManager() {
               Корзина <span>{trashEntries.length}</span>
             </button>
           </nav>
+        </aside>
 
-          {(question?.question || questionError) && (
-            <section className="question-card" aria-label="Вопрос дня">
-              <p className="section-kicker">Вопрос дня</p>
-              {question?.question && <p>{question.question}</p>}
-              {questionError && <p className="form-error" role="status">{questionError}</p>}
-              {question?.question && (
-                <button className="button button-secondary" type="button" onClick={() => startCreate(question.question)}>
-                  Ответить
-                </button>
-              )}
-            </section>
-          )}
-          <Filters
-            search={search}
-            onSearchChange={setSearch}
-            privacyFilter={privacyFilter || 'all'}
-            onPrivacyFilterChange={(value) => setPrivacyFilter(value === 'all' ? '' : value)}
-            sortBy={sortBy}
-            onSortChange={setSortBy}
-            mood={mood}
-            onMoodChange={setMood}
-            tag={tag}
-            onTagChange={setTag}
-          />
+        <section className="diary-main" aria-labelledby="entries-heading">
+          <ConnectionStatus {...socketState} />
+          <div className="entries-toolbar">
+            <div className="list-heading">
+              <h2 id="entries-heading">{heading}</h2>
+              <div className="list-tools">
+                {activeView !== 'trash' && <span className="counter-line">Показано <strong>{entries.length}</strong> из <strong>{total}</strong></span>}
+                {activeView !== 'trash' && (
+                  <button className="button button-secondary quick-media-open-button" type="button" onClick={() => setShowQuickMedia(true)}>
+                    + Медиа-отметка
+                  </button>
+                )}
+                {activeView !== 'trash' && (
+                  <button className="button button-primary desktop-new-entry-button" type="button" onClick={() => startCreate()}>
+                    Новая запись
+                  </button>
+                )}
+                {focusedEntryId && (
+                  <button className="button button-secondary" type="button" onClick={() => setFocusedEntryId(null)}>
+                    Показать все записи
+                  </button>
+                )}
+              </div>
+            </div>
+            {activeView !== 'trash' && (
+              <Filters
+                search={search}
+                onSearchChange={setSearch}
+                privacyFilter={privacyFilter || 'all'}
+                onPrivacyFilterChange={(value) => setPrivacyFilter(value === 'all' ? '' : value)}
+                sortBy={sortBy}
+                onSortChange={setSortBy}
+                mood={mood}
+                onMoodChange={setMood}
+                tag={tag}
+                onTagChange={setTag}
+              />
+            )}
+          </div>
           {activeFilters.length > 0 && (
             <div className="filter-chips" aria-label="Активные фильтры">
               {activeFilters.map(([label, value, clear]) => (
@@ -553,37 +583,13 @@ function EntryManager() {
               ))}
             </div>
           )}
-        </aside>
-
-        <section className="diary-main" aria-labelledby="entries-heading">
-          <ConnectionStatus {...socketState} />
-          <div className="list-heading">
-            <h2 id="entries-heading">{heading}</h2>
-            <div className="list-tools">
-              {activeView !== 'trash' && <span className="counter-line">Показано <strong>{entries.length}</strong> из <strong>{total}</strong></span>}
-              <button className="button button-secondary desktop-new-entry-button" type="button" onClick={() => startCreate()}>Новая запись</button>
-              {activeView !== 'trash' && (
-                <button className="button button-secondary quick-media-open-button" type="button" onClick={() => setShowQuickMedia(true)}>
-                  + Медиа-отметка
-                </button>
-              )}
-              {activeView !== 'trash' && (
-                <button className="button button-primary mobile-new-entry-button" type="button" onClick={() => startCreate()}>
-                  + Новая запись
-                </button>
-              )}
-              {focusedEntryId && (
-                <button className="button button-secondary" type="button" onClick={() => setFocusedEntryId(null)}>
-                  Показать все записи
-                </button>
-              )}
-              <button className="button button-secondary" type="button" onClick={() => setShowRandomEntry(true)}>
-                Страница наугад
-              </button>
-            </div>
-          </div>
           {error && <p className="form-error" role="alert">{error}</p>}
           {actionError && <p className="form-error" role="alert">{actionError}</p>}
+          {activeView !== 'trash' && (
+            <button className="button button-primary mobile-new-entry-button" type="button" onClick={() => startCreate()}>
+              + Новая запись
+            </button>
+          )}
           {activeView === 'trash' ? (
             <>
               {trashError && <p className="form-error" role="alert">{trashError}</p>}
@@ -646,6 +652,39 @@ function EntryManager() {
             </>
           )}
         </section>
+        <aside className="diary-side-notes" aria-label="На полях">
+          {(question?.question || questionError) && (
+            <section className="question-card">
+              <p className="section-kicker">Вопрос дня</p>
+              {question?.question && <p>{question.question}</p>}
+              {questionError && <p className="form-error" role="status">{questionError}</p>}
+              {question?.question && (
+                <button className="button button-secondary" type="button" onClick={() => startCreate(question.question)}>
+                  Ответить
+                </button>
+              )}
+            </section>
+          )}
+          <section className="side-note-card">
+            <p className="section-kicker">Вернуться к моменту</p>
+            <button className="button button-secondary" type="button" onClick={() => setShowRandomEntry(true)}>
+              Страница наугад
+            </button>
+          </section>
+          <section className="side-note-card month-note">
+            <p className="section-kicker">Этот месяц</p>
+            <strong>{stats?.calendar?.reduce((sum, day) => sum + day.count, 0) ?? 0}</strong>
+            <span>записей · {new Intl.DateTimeFormat('ru-RU', { month: 'long', year: 'numeric' }).format(new Date(`${statsMonth}-01T00:00:00.000Z`))}</span>
+          </section>
+          <section className="side-note-card quick-tags">
+            <p className="section-kicker">Быстрые теги</p>
+            {quickTags.length ? quickTags.map((item) => (
+              <button className="chip" type="button" key={item.name} onClick={() => setTag(item.name)}>
+                #{item.name}
+              </button>
+            )) : <span className="side-note-muted">Теги появятся здесь.</span>}
+          </section>
+        </aside>
       </div>
       )}
       {showEntryForm && (
@@ -665,6 +704,9 @@ function EntryManager() {
           onSave={saveQuickMedia}
           onClose={() => setShowQuickMedia(false)}
         />
+      )}
+      {detailsEntryId !== null && (
+        <EntryDetailsDialog key={detailsEntryId} entryId={detailsEntryId} onClose={() => setDetailsEntryId(null)} />
       )}
       {statsDay && <DayEntriesDialog date={statsDay} onClose={() => setStatsDay('')} />}
       {showRandomEntry && <RandomEntryOverlay onClose={() => setShowRandomEntry(false)} />}
