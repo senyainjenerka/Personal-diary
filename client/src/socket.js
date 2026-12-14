@@ -1,6 +1,6 @@
 import { io } from 'socket.io-client'
 
-const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:3000'
+const apiUrl = import.meta.env.VITE_API_URL || '/api'
 const socketOrigin = new URL(apiUrl, window.location.origin).origin
 
 let diarySocket = null
